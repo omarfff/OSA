@@ -312,7 +312,26 @@ export async function runWorker({ dryRunOnly = String(process.env.OSA_TASKMARKET
         };
       }
 
-      // Intentionally omit --yes. If TaskMarket detects a fee or irreversible
+      // Re-read the authoritative task immediately before the irreversible write
+      // so a payment/stake/window change cannot slip in during artifact building.
+      const preSubmit = await liveTask(candidate.id);
+      if (!preSubmit.ok) {
+        considered[considered.length - 1].reasons.push('pre_submit_refresh_failed');
+        continue;
+      }
+      const refreshed = {
+        ...candidate,
+        ...preSubmit.task,
+        zero_spend_entry: candidate.zero_spend_entry === true,
+      };
+      const refreshedGate = staticEligibility(refreshed);
+      if (!refreshedGate.eligible) {
+        considered[considered.length - 1].reasons.push('pre_submit_gate_changed', ...refreshedGate.reasons);
+        continue;
+      }
+
+      // Intentionally omit --yes. Command checks are requester-controlled and
+      // are never executed locally by this worker.
       // confirmation outside the verified free bounty path, the non-interactive
       // process must fail rather than authorize payment.
       const submitted = await runTaskmarket(['task', 'submit', candidate.id, '--file', artifactPath]);
