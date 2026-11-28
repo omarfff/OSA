@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { loadRegistry, runAgentBrowser, classifyGate } from './osa-browser-runtime.mjs';
 
-const DEFAULT_SITES = ['algora','superteam','laborx','layer3','github'];
+const DEFAULT_SITES = ['algora','superteam','laborx','layer3'];
 const MAX_TEXT = 12000;
 
 function clean(text='') {
@@ -44,8 +44,9 @@ export async function scanSite(name, registry, opts={}) {
 export async function runScout(opts={}) {
   const registry=await loadRegistry(opts.registryFile);
   const results=[];
+  const timeoutMs=Math.max(3000,Math.min(Number((opts.env||process.env).OSA_BROWSER_MARKET_ACTION_TIMEOUT_MS||8000),20000));
   for(const name of siteNames(opts.env||process.env)) {
-    try { results.push(await scanSite(name,registry,opts)); }
+    try { results.push(await scanSite(name,registry,{...opts,timeoutMs})); }
     catch(err){ results.push({site:name,ok:false,reason:String(err?.message||err).slice(0,500)}); }
   }
   return {
