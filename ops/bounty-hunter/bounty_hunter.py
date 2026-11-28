@@ -1207,6 +1207,57 @@ class BountyHunter:
             data["balances"] = self.finance.balances()
         return data
 
+    def summary(self) -> dict[str, Any]:
+        statuses = {
+            str(row["status"]): int(row["n"])
+            for row in self.store.db.execute("SELECT status,COUNT(*) n FROM bounties GROUP BY status")
+        }
+        recent_bounties = [
+            {
+                "key": str(row["key"]),
+                "title": str(row["title"])[:240],
+                "source": str(row["source"]),
+                "reward_usd": float(row["reward_usd"] or 0),
+                "status": str(row["status"]),
+                "score": int(row["score"]) if row["score"] is not None else None,
+                "last_seen": str(row["last_seen"]),
+            }
+            for row in self.store.db.execute(
+                "SELECT key,title,source,reward_usd,status,score,last_seen FROM bounties ORDER BY last_seen DESC LIMIT 20"
+            )
+        ]
+        recent_attempts = [
+            {
+                "key": str(row["key"]),
+                "attempted_at": str(row["attempted_at"]),
+                "comment_url": str(row["comment_url"] or ""),
+                "status": str(row["status"]),
+            }
+            for row in self.store.db.execute(
+                "SELECT key,attempted_at,comment_url,status FROM attempts ORDER BY attempted_at DESC LIMIT 10"
+            )
+        ]
+        recent_preparations = [
+            {
+                "key": str(row["key"]),
+                "prepared_at": str(row["prepared_at"]),
+                "status": str(row["status"]),
+            }
+            for row in self.store.db.execute(
+                "SELECT key,prepared_at,status FROM preparations ORDER BY prepared_at DESC LIMIT 10"
+            )
+        ]
+        return {
+            "ok": True,
+            "time": utcnow(),
+            "status_counts": statuses,
+            "recent_bounties": recent_bounties,
+            "recent_attempts": recent_attempts,
+            "recent_preparations": recent_preparations,
+            "authenticated_write_available": bool(self.s.github_token or self.s.github_cli_bridge),
+            "auto_attempt": self.s.auto_attempt,
+        }
+
     def approve(self, pid: str) -> None:
         row = self.store.get_proposal(pid)
         if not row:
@@ -1235,6 +1286,7 @@ def main() -> int:
     sub.add_parser("daemon")
     sub.add_parser("once")
     sub.add_parser("doctor")
+    sub.add_parser("summary")
     sub.add_parser("financial-cycle")
     ap = sub.add_parser("approve")
     ap.add_argument("proposal_id")
@@ -1246,6 +1298,8 @@ def main() -> int:
         hunter.cycle()
     elif args.cmd == "doctor":
         print(json.dumps(hunter.doctor(), indent=2))
+    elif args.cmd == "summary":
+        print(json.dumps(hunter.summary(), indent=2))
     elif args.cmd == "financial-cycle":
         print(json.dumps({"created": hunter.finance.cycle()}, indent=2))
     elif args.cmd == "approve":
