@@ -127,21 +127,24 @@ export function planForGoal(goal, agents) {
     }
   };
 
-  const explicitPaidMarket = /taskmarket|basedagents|funded task|paid task|first dollar|microtask|base mainnet|usdc task|x402 task|zero[- ]spend/.test(text);
+  const taskMarketIntent = /taskmarket|base mainnet|usdc task|x402 task/.test(text);
+  const paidAcquisitionIntent = /first dollar|microtask|funded task|paid task|basedagents|make\.fun|superteam|algora|olas|bounty|zero[- ]spend/.test(text);
+  const genericRevenueIntent = /revenue|sales|lead|money|cash|عميل|دخل|فلوس|ايراد|إيراد/.test(text);
+  const genericMarketResearchIntent = /sector|trend|market research|market doctrine|supply|demand signal|investment theme/.test(text);
   const settlementCheck = /payment|settlement|payout|wallet|revenue truth|canonical revenue|paid\b/.test(text);
   const prospectWork = /lead|prospect|outreach|buyer|sales|mcp|endpoint|conversion/.test(text);
 
-  if (explicitPaidMarket) {
-    add('taskmarket-scout', 'read official Base Mainnet task state directly; rank zero-spend USDC work before any LLM interpretation');
+  if (taskMarketIntent || paidAcquisitionIntent || genericRevenueIntent) {
+    add('taskmarket-scout', 'read official TaskMarket mainnet task state directly and rank executable zero-spend paid work before any LLM interpretation');
   }
 
-  if (/\bnear\b|agent market|mcp\/api preflight|cross-owner|وكيل.*سوق|سوق.*وكيل/.test(text)) {
+  if (/\bnear\b|agent market|mcp\/api preflight|cross-owner|وكيل.*سوق|سوق.*وكيل/.test(text) || paidAcquisitionIntent) {
     add('near-market-scout', 'verify current NEAR Agent Market demand before listing or building');
     add('near-listing-spec', 'reuse the existing MCP preflight capability as a narrow sellable listing');
   }
 
-  if (/revenue|sales|lead|money|cash|عميل|دخل|فلوس|ايراد|إيراد/.test(text) && !explicitPaidMarket) {
-    add('revenue-scout', 'collect broad market evidence only when the goal is not already tied to a specific paid marketplace');
+  if (genericMarketResearchIntent && !paidAcquisitionIntent && !taskMarketIntent) {
+    add('revenue-scout', 'collect broad macro market evidence only for explicit market-research goals; do not use it as a paid-task acquisition substitute');
   }
 
   if (prospectWork) {
