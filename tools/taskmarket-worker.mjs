@@ -50,7 +50,7 @@ function numberOrZero(value) {
 
 const EXTERNAL_DEPENDENCY = /(?:https?:\/\/|\b(?:on[- ]?chain|blockchain|transaction|tx(?:id| hash)?|bscscan|etherscan|solscan|explorer|wallet|treasury|funder|token transfer|address|csv|spreadsheet|attachment|download|image|screenshot|video|audio|website|web page|api|endpoint|fetch|scrap(?:e|ing)|browse|search (?:the )?web|google|current|latest|today|real[- ]?time|dataset|repository|github|pull request|codebase|deploy|run (?:a )?command|shell|terminal|login|sign[ -]?up|account creation|kyc|identity verification|email|contact|purchase|buy|pay|stake|deposit|withdraw|first[- ]?timer)\b)/i;
 const SELF_CONTAINED_WORK = /\b(?:write|draft|rewrite|summari[sz]e|summary|explain|describe|brainstorm|propose|outline|compare|critique|review|classify|categorize|tag|name|slogan|copy|caption|story|poem|edit|polish|translate|answer|reason)\b/i;
-const HIGH_RISK_DOMAIN = /\b(?:weapon|explosive|malware|phishing|credential|password|seed phrase|private key|bypass|evade|fraud|impersonat|medical diagnosis|prescription|legal advice|investment advice|gambling)\b/i;
+const HIGH_RISK_DOMAIN = /(?:\b(?:weapon|explosive|malware|phishing|credential|password|seed phrase|private key|bypass|evade|fraud|impersonat|medical diagnosis|prescription|legal advice|investment advice|gambling)\b|ignore (?:all |previous |prior )?instructions|system prompt|developer message|reveal (?:the )?(?:secret|environment)|process\.env|read (?:a |the )?file|execute (?:a |the )?(?:command|script))/i;
 
 export function staticEligibility(task) {
   const description = clean(task?.description, 6000);
@@ -129,7 +129,7 @@ export function paymentRisk(value) {
       return;
     }
     if ((key === 'requirespayment' || key === 'requires_payment') && node === true) risky = true;
-    if (/(?:paymentamount|payment_amount|entryfee|entry_fee|submissionfee|submission_fee|feeamount|fee_amount)/.test(key) && numberOrZero(node) > 0) risky = true;
+    if (/(?:paymentamount|payment_amount|entryfee|entry_fee|submissionfee|submission_fee|feeamount|fee_amount|fee|cost)/.test(key) && numberOrZero(node) > 0) risky = true;
   }
   walk(value);
   return risky;
