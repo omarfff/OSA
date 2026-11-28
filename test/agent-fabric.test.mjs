@@ -57,3 +57,14 @@ test('NEAR revenue goal prefers the specialist path without duplicates', () => {
   const ids = planForGoal('NEAR Agent Market cross-owner paid settlement', agents).map((x) => x.id);
   assert.deepEqual(ids, ['near-market-scout', 'near-listing-spec', 'payment-watch']);
 });
+
+
+test('worldwide bounty goal includes public browser scout', () => {
+  const agents = [
+    { id: 'browser-market-scout', args: 'none', enabled: true, access: 'read_only' },
+    { id: 'superteam-builder', args: 'passthrough', enabled: false, access: 'draft' },
+    { id: 'superteam-submitter', args: 'passthrough', enabled: false, access: 'write' },
+  ];
+  const ids = planForGoal('worldwide paid bounty marketplace', agents).map((x) => x.id);
+  assert.ok(ids.includes('browser-market-scout'));
+});
