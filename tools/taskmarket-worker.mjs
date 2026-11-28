@@ -372,8 +372,9 @@ export async function runWorker({ dryRunOnly = String(process.env.OSA_TASKMARKET
   }
 
   return {
-    ok: false,
-    reason: 'no_safe_self_contained_zero_spend_candidate',
+    ok: true,
+    external_effect: false,
+    business_outcome: 'no_safe_self_contained_zero_spend_candidate',
     platform: 'TaskMarket',
     network: NETWORK,
     considered,
