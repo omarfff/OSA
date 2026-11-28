@@ -1154,6 +1154,10 @@ class BountyHunter:
         if self.s.auto_prepare_fix and not prepared_and_tested:
             self.notifier.send(f"⛔ No /attempt posted for {b.key}: a tested preparation is required")
             return
+        if not self.s.github_token and not self.s.github_cli_bridge:
+            self.store.upsert_bounty(b, score=score, status="prepared_auth_required")
+            self.notifier.send(f"🔐 Tested candidate {b.key} is ready; GitHub write authentication is required before /attempt")
+            return
         comment_url = self.github.post_attempt(b, analysis.get("plan") or ["Review and implement the smallest tested fix"])
         self.store.record_attempt(b.key, comment_url)
         self.store.upsert_bounty(b, score=score, status="attempted")
