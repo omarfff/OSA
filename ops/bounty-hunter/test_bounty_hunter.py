@@ -204,3 +204,35 @@ def test_summary_exposes_state_without_secret_material(tmp_path: Path):
     assert data["status_counts"]["prepared_tested"] == 1
     assert data["authenticated_write_available"] is False
     assert "workspace" not in str(data["recent_preparations"])
+
+
+def test_auto_attempt_without_github_auth_becomes_business_blocker(tmp_path: Path):
+    hunter = object.__new__(bh.BountyHunter)
+    hunter.s = SimpleNamespace(
+        min_bounty_usd=50, attempt_ttl_hours=96, max_active_attempts=2,
+        max_existing_attempts=4, github_token="", github_cli_bridge=False,
+        ai_min_score=78, auto_prepare_fix=True, auto_attempt=True,
+        repo_blocklist=[],
+    )
+    hunter.store = bh.StateStore(tmp_path / "state.db")
+    posted = []
+    hunter.github = SimpleNamespace(
+        fetch_issue=lambda _repo, _number: {"state": "open", "locked": False, "assignees": [], "body": "Algora /attempt #8 then /claim #8", "title": "Fix parser"},
+        existing_attempts=lambda _repo, _number: (0, False),
+        post_attempt=lambda *_args: posted.append(True),
+    )
+    hunter.ai = SimpleNamespace(
+        client=None, router=object(),
+        analyze=lambda _bounty, _attempts: {"score": 95, "should_attempt": True, "plan": ["Fix"], "keywords": ["parser"]},
+    )
+    hunter.fixer = SimpleNamespace(prepare=lambda _bounty, _keywords: {"tests": [{"ok": True}], "workspace": "/tmp/work", "summary": "fixed"})
+    notices = []
+    hunter.notifier = SimpleNamespace(send=notices.append)
+    bounty = bh.Bounty("o/r", 8, "Fix parser", "Algora /attempt #8 then /claim #8", "https://github.com/o/r/issues/8", 100, "algora:o")
+
+    hunter.process_bounty(bounty)
+
+    row = hunter.store.db.execute("select status from bounties where key=?", (bounty.key,)).fetchone()
+    assert row["status"] == "prepared_auth_required"
+    assert posted == []
+    assert any("authentication is required" in notice for notice in notices)
