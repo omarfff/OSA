@@ -120,6 +120,20 @@
       "enabled": true
     },
     {
+      "id": "browser-market-writer",
+      "name": "Authenticated Browser Market Writer",
+      "domain": "commercial",
+      "purpose": "Execute only registry-defined marketplace submission recipes after independently verified authenticated-session postconditions. It refuses unregistered selectors/actions, KYC, 2FA, terms acceptance, payment/signature gates, and any site without explicit submissionPolicy.",
+      "command": [
+        "node",
+        "tools/browser-market-writer.mjs"
+      ],
+      "args": "passthrough",
+      "access": "write",
+      "revenue_impact": "direct",
+      "enabled": true
+    },
+    {
       "id": "browser-health",
       "name": "Browser Health Bot",
       "domain": "control",
