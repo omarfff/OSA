@@ -160,11 +160,17 @@ class Settings:
     attempt_ttl_hours: int = field(default_factory=lambda: env_int("ATTEMPT_TTL_HOURS", 96))
     max_existing_attempts: int = field(default_factory=lambda: env_int("MAX_EXISTING_ATTEMPTS", 4))
     auto_attempt: bool = field(default_factory=lambda: env_bool("AUTO_ATTEMPT", False))
+    repo_blocklist: list[str] = field(default_factory=lambda: csv_env("BOUNTY_REPO_BLOCKLIST") or [
+        "ClankerNation/OpenAgents",
+        "UnsafeLabs/Bounty-Hunters",
+        "SecureBananaLabs/bug-bounty",
+        "xevrion-v2/agent-playground",
+    ])
 
     openai_api_key: str = field(default_factory=lambda: os.getenv("OPENAI_API_KEY", "").strip())
     openai_model: str = field(default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-5.6-terra"))
     ai_router_path: str = field(default_factory=lambda: os.getenv("OSA_AI_ROUTER_WRAPPER", "/opt/osa/gitops/OSA/ops/ai-router-with-brain-env.sh"))
-    ai_router_provider: str = field(default_factory=lambda: os.getenv("OSA_AI_ROUTER_PROVIDER", "gemini"))
+    ai_router_provider: str = field(default_factory=lambda: os.getenv("OSA_AI_ROUTER_PROVIDER", "ollama,gemini"))
     ai_min_score: int = field(default_factory=lambda: env_int("AI_MIN_SCORE", 78))
     max_repo_context_bytes: int = field(default_factory=lambda: env_int("MAX_REPO_CONTEXT_BYTES", 120000))
     auto_prepare_fix: bool = field(default_factory=lambda: env_bool("AUTO_PREPARE_FIX", True))
@@ -1064,10 +1070,13 @@ class BountyHunter:
 
     def discover(self) -> list[Bounty]:
         merged: dict[str, Bounty] = {}
-        if self.s.github_discovery_enabled and (self.s.github_token or self.s.github_cli_bridge):
+        if self.s.github_discovery_enabled:
             try:
                 for b in self.github.search_bounties():
                     merged[b.key] = b
+            except requests.HTTPError as exc:
+                status = getattr(exc.response, "status_code", None)
+                logging.warning("GitHub public discovery failed with HTTP %s; continuing with Algora boards", status)
             except Exception:
                 logging.exception("GitHub discovery failed")
         else:
@@ -1084,6 +1093,10 @@ class BountyHunter:
 
     def process_bounty(self, b: Bounty) -> None:
         self.store.upsert_bounty(b)
+        blocked = {x.lower() for x in getattr(self.s, "repo_blocklist", [])}
+        if b.repo.lower() in blocked:
+            self.store.upsert_bounty(b, status="blocked_repo_quality")
+            return
         if b.reward_usd < self.s.min_bounty_usd:
             return
         if self.store.has_attempt(b.key) or self.store.active_attempt_count(self.s.attempt_ttl_hours) >= self.s.max_active_attempts:
@@ -1141,6 +1154,10 @@ class BountyHunter:
         if self.s.auto_prepare_fix and not prepared_and_tested:
             self.notifier.send(f"⛔ No /attempt posted for {b.key}: a tested preparation is required")
             return
+        if not self.s.github_token and not self.s.github_cli_bridge:
+            self.store.upsert_bounty(b, score=score, status="prepared_auth_required")
+            self.notifier.send(f"🔐 Tested candidate {b.key} is ready; GitHub write authentication is required before /attempt")
+            return
         comment_url = self.github.post_attempt(b, analysis.get("plan") or ["Review and implement the smallest tested fix"])
         self.store.record_attempt(b.key, comment_url)
         self.store.upsert_bounty(b, score=score, status="attempted")
@@ -1179,6 +1196,9 @@ class BountyHunter:
             "ai_router_provider": self.s.ai_router_provider if self.ai.router else None,
             "github_cli_bridge": self.s.github_cli_bridge,
             "github_discovery_enabled": self.s.github_discovery_enabled,
+            "github_authenticated": bool(self.s.github_token or self.s.github_cli_bridge),
+            "auto_attempt": self.s.auto_attempt,
+            "repo_blocklist_count": len(self.s.repo_blocklist),
             "telegram": bool(self.s.telegram_bot_token and self.s.telegram_chat_id),
             "algora_orgs": self.s.algora_orgs,
             "bubblewrap": Path(self.s.bwrap_binary).exists(),
@@ -1190,6 +1210,57 @@ class BountyHunter:
         if self.finance.enabled:
             data["balances"] = self.finance.balances()
         return data
+
+    def summary(self) -> dict[str, Any]:
+        statuses = {
+            str(row["status"]): int(row["n"])
+            for row in self.store.db.execute("SELECT status,COUNT(*) n FROM bounties GROUP BY status")
+        }
+        recent_bounties = [
+            {
+                "key": str(row["key"]),
+                "title": str(row["title"])[:240],
+                "source": str(row["source"]),
+                "reward_usd": float(row["reward_usd"] or 0),
+                "status": str(row["status"]),
+                "score": int(row["score"]) if row["score"] is not None else None,
+                "last_seen": str(row["last_seen"]),
+            }
+            for row in self.store.db.execute(
+                "SELECT key,title,source,reward_usd,status,score,last_seen FROM bounties ORDER BY last_seen DESC LIMIT 20"
+            )
+        ]
+        recent_attempts = [
+            {
+                "key": str(row["key"]),
+                "attempted_at": str(row["attempted_at"]),
+                "comment_url": str(row["comment_url"] or ""),
+                "status": str(row["status"]),
+            }
+            for row in self.store.db.execute(
+                "SELECT key,attempted_at,comment_url,status FROM attempts ORDER BY attempted_at DESC LIMIT 10"
+            )
+        ]
+        recent_preparations = [
+            {
+                "key": str(row["key"]),
+                "prepared_at": str(row["prepared_at"]),
+                "status": str(row["status"]),
+            }
+            for row in self.store.db.execute(
+                "SELECT key,prepared_at,status FROM preparations ORDER BY prepared_at DESC LIMIT 10"
+            )
+        ]
+        return {
+            "ok": True,
+            "time": utcnow(),
+            "status_counts": statuses,
+            "recent_bounties": recent_bounties,
+            "recent_attempts": recent_attempts,
+            "recent_preparations": recent_preparations,
+            "authenticated_write_available": bool(self.s.github_token or self.s.github_cli_bridge),
+            "auto_attempt": self.s.auto_attempt,
+        }
 
     def approve(self, pid: str) -> None:
         row = self.store.get_proposal(pid)
@@ -1219,6 +1290,7 @@ def main() -> int:
     sub.add_parser("daemon")
     sub.add_parser("once")
     sub.add_parser("doctor")
+    sub.add_parser("summary")
     sub.add_parser("financial-cycle")
     ap = sub.add_parser("approve")
     ap.add_argument("proposal_id")
@@ -1230,6 +1302,8 @@ def main() -> int:
         hunter.cycle()
     elif args.cmd == "doctor":
         print(json.dumps(hunter.doctor(), indent=2))
+    elif args.cmd == "summary":
+        print(json.dumps(hunter.summary(), indent=2))
     elif args.cmd == "financial-cycle":
         print(json.dumps({"created": hunter.finance.cycle()}, indent=2))
     elif args.cmd == "approve":

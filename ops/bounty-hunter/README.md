@@ -6,7 +6,7 @@ Production-oriented Ubuntu daemon for discovering Algora/GitHub bounties, prepar
 
 - GitHub/Algora discovery and candidate patch preparation are autonomous.
 - Candidate preparation works with OpenAI or the OSA AI router (including Gemini); it is not coupled to one provider key.
-- `AUTO_ATTEMPT=false` is the default. A tested candidate is prepared first and the external `/attempt` remains human-gated. Explicitly enabling it additionally requires authenticated GitHub access.
+- The Python setting still defaults `AUTO_ATTEMPT=false`, but the production systemd unit explicitly enables bounded auto-attempts. A `/attempt` is posted only after a candidate patch is prepared, its allow-listed tests pass, the Algora workflow is verified, competition/risk gates pass, and valid authenticated GitHub write access is available. Missing auth becomes `prepared_auth_required`, not a technical failure.
 - Repository test commands are allow-listed and run with network disabled in Bubblewrap.
 - Financial transactions are **never** signed or broadcast by this service. It may create a short-lived proposal, but approval/execution belongs to the centralized Supabase control path and systemd forces broadcast off.
 - If native POL falls below the emergency floor, the engine refuses the swap because a swap cannot bootstrap its own gas.
@@ -28,7 +28,7 @@ sudo journalctl -u osa-bounty-hunter.service -f
 
 Set these in `/etc/osa-bounty-hunter.env` only:
 
-- `GITHUB_TOKEN`: optional while `AUTO_ATTEMPT=false`; required with Issues write permission only for explicitly enabled `/attempt` comments.
+- `GITHUB_TOKEN`: optional for public discovery and preparation. Valid GitHub Issues write authentication (token or approved CLI bridge) is required before an autonomous `/attempt` can be posted.
 - `OPENAI_API_KEY`: optional when the OSA AI router/Gemini is configured; either path can score and prepare candidates.
 - `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`: optional but recommended.
 - `PRIVATE_KEY`: optional signer; leave blank for monitor/proposal-only mode. Never paste a seed phrase.

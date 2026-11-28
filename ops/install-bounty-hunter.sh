@@ -68,9 +68,10 @@ install -o root -g root -m 0644 "$SERVICE_SRC" "$SERVICE_DST"
 systemd-analyze verify "$SERVICE_DST"
 systemctl daemon-reload
 
-# Public Algora discovery and prepare-first analysis do not require a GitHub
-# write token. AUTO_ATTEMPT defaults to false; a token is required only if an
-# operator explicitly enables external /attempt posting.
+# Public GitHub/Algora discovery and prepare-first analysis do not require a
+# GitHub write token. The production unit enables bounded AUTO_ATTEMPT, but the
+# daemon still refuses /attempt unless a tested patch and valid authenticated
+# GitHub Issues write path are both present.
 systemctl enable osa-bounty-hunter.service >/dev/null
 systemctl restart osa-bounty-hunter.service
 sleep 2
