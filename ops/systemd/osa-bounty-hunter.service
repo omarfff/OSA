@@ -13,8 +13,9 @@ Group=osa-bounty
 WorkingDirectory=/opt/osa-bounty-hunter
 EnvironmentFile=/etc/osa-bounty-hunter.env
 Environment=PYTHONUNBUFFERED=1
-# Discovery and tested patch preparation run automatically. Public claiming is
-# kept human-gated at the service boundary even if the env file drifts.
+# Discovery and tested patch preparation run automatically. A public /attempt
+# is permitted only after the hunter has a tested preparation and valid
+# authenticated GitHub write access; financial movement remains blocked.
 Environment=AUTO_PREPARE_FIX=true
 Environment=GITHUB_DISCOVERY_ENABLED=true
 Environment=AUTO_ATTEMPT=true
