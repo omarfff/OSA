@@ -36,6 +36,17 @@ test('revenue goal plans revenue-first agents', () => {
 });
 
 
+test('first-dollar TaskMarket goal plans scout then gated writer', () => {
+  const agents = [
+    { id: 'taskmarket-scout', args: 'none', enabled: true, access: 'read_only' },
+    { id: 'taskmarket-worker', args: 'none', enabled: true, access: 'write' },
+    { id: 'revenue-scout', args: 'none', enabled: true, access: 'read_only' },
+  ];
+  const plan = planForGoal('first dollar TaskMarket Base USDC zero-spend task', agents);
+  assert.deepEqual(plan.map((x) => x.id), ['taskmarket-scout', 'taskmarket-worker']);
+  assert.equal(plan[1].access, 'write');
+});
+
 test('NEAR revenue goal prefers the specialist path without duplicates', () => {
   const agents = [
     { id: 'near-market-scout', args: 'none', enabled: true, access: 'read_only' },
