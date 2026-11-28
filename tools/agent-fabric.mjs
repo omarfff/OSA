@@ -133,6 +133,7 @@ export function planForGoal(goal, agents) {
 
   if (explicitPaidMarket) {
     add('taskmarket-scout', 'read official Base Mainnet task state directly; rank zero-spend USDC work before any LLM interpretation');
+    add('taskmarket-worker', 'after read-only qualification, autonomously submit at most one self-contained zero-spend Base bounty through the official CLI; write gate remains mandatory');
   }
 
   if (/\bnear\b|agent market|mcp\/api preflight|cross-owner|وكيل.*سوق|سوق.*وكيل/.test(text)) {
