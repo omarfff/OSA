@@ -160,6 +160,12 @@ class Settings:
     attempt_ttl_hours: int = field(default_factory=lambda: env_int("ATTEMPT_TTL_HOURS", 96))
     max_existing_attempts: int = field(default_factory=lambda: env_int("MAX_EXISTING_ATTEMPTS", 4))
     auto_attempt: bool = field(default_factory=lambda: env_bool("AUTO_ATTEMPT", False))
+    repo_blocklist: list[str] = field(default_factory=lambda: csv_env("BOUNTY_REPO_BLOCKLIST") or [
+        "ClankerNation/OpenAgents",
+        "UnsafeLabs/Bounty-Hunters",
+        "SecureBananaLabs/bug-bounty",
+        "xevrion-v2/agent-playground",
+    ])
 
     openai_api_key: str = field(default_factory=lambda: os.getenv("OPENAI_API_KEY", "").strip())
     openai_model: str = field(default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-5.6-terra"))
@@ -1064,10 +1070,13 @@ class BountyHunter:
 
     def discover(self) -> list[Bounty]:
         merged: dict[str, Bounty] = {}
-        if self.s.github_discovery_enabled and (self.s.github_token or self.s.github_cli_bridge):
+        if self.s.github_discovery_enabled:
             try:
                 for b in self.github.search_bounties():
                     merged[b.key] = b
+            except requests.HTTPError as exc:
+                status = getattr(exc.response, "status_code", None)
+                logging.warning("GitHub public discovery failed with HTTP %s; continuing with Algora boards", status)
             except Exception:
                 logging.exception("GitHub discovery failed")
         else:
@@ -1084,6 +1093,10 @@ class BountyHunter:
 
     def process_bounty(self, b: Bounty) -> None:
         self.store.upsert_bounty(b)
+        blocked = {x.lower() for x in self.s.repo_blocklist}
+        if b.repo.lower() in blocked:
+            self.store.upsert_bounty(b, status="blocked_repo_quality")
+            return
         if b.reward_usd < self.s.min_bounty_usd:
             return
         if self.store.has_attempt(b.key) or self.store.active_attempt_count(self.s.attempt_ttl_hours) >= self.s.max_active_attempts:
@@ -1179,6 +1192,9 @@ class BountyHunter:
             "ai_router_provider": self.s.ai_router_provider if self.ai.router else None,
             "github_cli_bridge": self.s.github_cli_bridge,
             "github_discovery_enabled": self.s.github_discovery_enabled,
+            "github_authenticated": bool(self.s.github_token or self.s.github_cli_bridge),
+            "auto_attempt": self.s.auto_attempt,
+            "repo_blocklist_count": len(self.s.repo_blocklist),
             "telegram": bool(self.s.telegram_bot_token and self.s.telegram_chat_id),
             "algora_orgs": self.s.algora_orgs,
             "bubblewrap": Path(self.s.bwrap_binary).exists(),
