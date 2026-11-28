@@ -1093,7 +1093,7 @@ class BountyHunter:
 
     def process_bounty(self, b: Bounty) -> None:
         self.store.upsert_bounty(b)
-        blocked = {x.lower() for x in self.s.repo_blocklist}
+        blocked = {x.lower() for x in getattr(self.s, "repo_blocklist", [])}
         if b.repo.lower() in blocked:
             self.store.upsert_bounty(b, status="blocked_repo_quality")
             return
