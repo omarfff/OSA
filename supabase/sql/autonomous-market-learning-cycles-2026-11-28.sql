@@ -237,7 +237,7 @@ begin
     'exec',
     jsonb_build_object(
       'command',
-      '/opt/osa-bounty-hunter/.venv/bin/python /opt/osa-bounty-hunter/bounty_hunter.py summary'
+      'set -a; . /etc/osa-bounty-hunter.env; set +a; /opt/osa-bounty-hunter/.venv/bin/python /opt/osa-bounty-hunter/bounty_hunter.py summary'
     )
   );
 
