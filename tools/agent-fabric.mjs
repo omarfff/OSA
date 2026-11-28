@@ -143,8 +143,14 @@ export function planForGoal(goal, agents) {
     add('near-listing-spec', 'reuse the existing MCP preflight capability as a narrow sellable listing');
   }
 
-  if (genericMarketResearchIntent && !paidAcquisitionIntent && !taskMarketIntent) {
-    add('revenue-scout', 'collect broad macro market evidence only for explicit market-research goals; do not use it as a paid-task acquisition substitute');
+  const hasTaskMarketScout = agents.some((x) => x.id === 'taskmarket-scout' && x.enabled === true);
+  if (
+    (genericMarketResearchIntent && !paidAcquisitionIntent && !taskMarketIntent) ||
+    (genericRevenueIntent && !hasTaskMarketScout)
+  ) {
+    add('revenue-scout', hasTaskMarketScout
+      ? 'collect broad macro market evidence only for explicit market-research goals; do not use it as a paid-task acquisition substitute'
+      : 'fallback revenue evidence route when the deterministic TaskMarket scout is unavailable');
   }
 
   if (prospectWork) {
