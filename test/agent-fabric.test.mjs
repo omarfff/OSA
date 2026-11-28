@@ -46,3 +46,26 @@ test('NEAR revenue goal prefers the specialist path without duplicates', () => {
   const ids = planForGoal('NEAR Agent Market cross-owner paid settlement', agents).map((x) => x.id);
   assert.deepEqual(ids, ['near-market-scout', 'near-listing-spec']);
 });
+
+
+test('first-dollar acquisition uses paid-market scouts instead of macro market radar', () => {
+  const agents = [
+    { id: 'taskmarket-scout', args: 'none', enabled: true, access: 'read_only' },
+    { id: 'near-market-scout', args: 'none', enabled: true, access: 'read_only' },
+    { id: 'near-listing-spec', args: 'none', enabled: true, access: 'draft' },
+    { id: 'revenue-scout', args: 'none', enabled: true, access: 'read_only' },
+  ];
+  const ids = planForGoal('first dollar paid task worldwide make.fun basedagents', agents).map((x) => x.id);
+  assert.ok(ids.includes('taskmarket-scout'));
+  assert.ok(ids.includes('near-market-scout'));
+  assert.ok(!ids.includes('revenue-scout'));
+});
+
+test('macro market research still uses revenue-scout', () => {
+  const agents = [
+    { id: 'taskmarket-scout', args: 'none', enabled: true, access: 'read_only' },
+    { id: 'revenue-scout', args: 'none', enabled: true, access: 'read_only' },
+  ];
+  const ids = planForGoal('market research sector demand signal trends', agents).map((x) => x.id);
+  assert.deepEqual(ids, ['revenue-scout']);
+});
