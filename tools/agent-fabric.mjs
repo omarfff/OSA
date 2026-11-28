@@ -163,6 +163,10 @@ export function planForGoal(goal, agents) {
     add('self-healing-engineer', 'diagnose the root cause, patch in an isolated worktree, run deterministic verification, and push only verified repairs');
   }
 
+  if (/bounty|superteam|algora|laborx|layer3|marketplace|worldwide paid|مهمة|باونتي|مكاف|سوق/.test(text)) {
+    add('browser-market-scout', 'read public marketplace pages through the hardened Chromium runtime without account actions');
+  }
+
   if (/bounty|superteam|مهمة|باونتي|مكاف/.test(text)) {
     add('superteam-builder', 'prepare a focused bounty artifact');
     add('superteam-submitter', 'submit only after write gate and platform prerequisites are satisfied');
