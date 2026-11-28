@@ -16,13 +16,14 @@ begin
           when coalesce(t.last_error,'') ilike 'VERIFY_OR_COMMAND_FAILED%' then 'VERIFY_OR_COMMAND_FAILED'
           else 'RUNNER_TERMINAL_FAILURE'
         end),
-      last_error=coalesce(nullif(t.last_error,''),'RUNNER_TERMINAL_FAILURE: terminal exit_code observed while row remained running'),
+      last_error=coalesce(nullif(t.last_error,''),'RUNNER_TERMINAL_FAILURE: terminal exit_code observed while row remained nonterminal'),
       metadata=coalesce(t.metadata,'{}'::jsonb)||jsonb_build_object(
         'terminal_reconciled_at',now(),
         'terminal_reconciled_by','public.osa_reap_stuck_vps_tasks',
-        'terminal_exit_code',t.exit_code
+        'terminal_exit_code',t.exit_code,
+        'terminal_prior_state',t.state
       )
-  where t.state='running'
+  where t.state in ('queued','running')
     and t.exit_code is not null
     and t.exit_code<>0
     and (
