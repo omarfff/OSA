@@ -1281,7 +1281,7 @@ def configure_logging() -> None:
 
 
 def main() -> int:
-    load_dotenv("/etc/osa-bounty-hunter.env", override=False)
+    load_dotenv("/etc/osa-bounty-hunter.env", override=True)
     load_dotenv(override=False)
     configure_logging()
     settings = Settings()
