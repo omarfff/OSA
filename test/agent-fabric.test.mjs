@@ -68,3 +68,15 @@ test('worldwide bounty goal includes public browser scout', () => {
   const ids = planForGoal('worldwide paid bounty marketplace', agents).map((x) => x.id);
   assert.ok(ids.includes('browser-market-scout'));
 });
+
+
+test('explicit marketplace submit goal surfaces gated browser writer', () => {
+  const agents = [
+    { id: 'browser-market-scout', args: 'none', enabled: true, access: 'read_only' },
+    { id: 'browser-market-writer', args: 'passthrough', enabled: true, access: 'write' },
+  ];
+  const plan = planForGoal('submit application to marketplace bounty', agents);
+  assert.deepEqual(plan.map((x) => x.id), ['browser-market-scout', 'browser-market-writer']);
+  assert.equal(plan[1].requires_args, true);
+  assert.equal(plan[1].access, 'write');
+});

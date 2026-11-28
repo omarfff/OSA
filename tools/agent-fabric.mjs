@@ -165,6 +165,9 @@ export function planForGoal(goal, agents) {
 
   if (/bounty|superteam|algora|laborx|layer3|marketplace|worldwide paid|مهمة|باونتي|مكاف|سوق/.test(text)) {
     add('browser-market-scout', 'read public marketplace pages through the hardened Chromium runtime without account actions');
+    if (/submit|apply|application|proposal|bid|send|تقديم|ارسال|إرسال/.test(text)) {
+      add('browser-market-writer', 'execute only an explicit registry-defined submission recipe after authenticated-session and gate verification');
+    }
   }
 
   if (/bounty|superteam|مهمة|باونتي|مكاف/.test(text)) {
