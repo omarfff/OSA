@@ -22,6 +22,20 @@
       "enabled": true
     },
     {
+      "id": "taskmarket-worker",
+      "name": "TaskMarket Zero-Spend Worker",
+      "domain": "commercial",
+      "purpose": "Autonomously solve and submit at most one self-contained, zero-spend TaskMarket Base bounty per run. It refuses stake, paid entry, external-data research, identity gates, embedded machine instructions, and any task that cannot be verified before submission.",
+      "command": [
+        "node",
+        "tools/taskmarket-worker.mjs"
+      ],
+      "args": "none",
+      "access": "write",
+      "revenue_impact": "direct",
+      "enabled": true
+    },
+    {
       "id": "revenue-scout",
       "name": "Revenue Scout",
       "domain": "commercial",
@@ -190,7 +204,7 @@
       "args": "passthrough",
       "access": "write",
       "revenue_impact": "support",
-      "enabled": false
+      "enabled": true
     },
     {
       "id": "car-hunter",
