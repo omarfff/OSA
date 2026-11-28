@@ -307,10 +307,17 @@ begin
     );
   end if;
 
-  exec_id:=osa_company.pick_live_executor('revenue','TaskMarket official CLI autonomous worker');
+  -- osa_ssh_bridge_submit currently targets the canonical controller.
+  select a.id into exec_id
+  from public.osa_vps_agents a
+  where a.id='8538128c-9d00-4ceb-aed3-356bf3aa0ce3'::uuid
+    and a.status='online'
+    and a.last_seen>now()-interval '5 minutes'
+    and coalesce((a.metadata->>'execution_quarantined')::boolean,false)=false;
+
   if exec_id is null then
     return jsonb_build_object(
-      'state','no_live_executor',
+      'state','canonical_controller_offline',
       'company_task_id',task_id,
       'reconciled',reconciled
     );
