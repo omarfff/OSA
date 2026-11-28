@@ -106,6 +106,20 @@
       "enabled": true
     },
     {
+      "id": "browser-market-scout",
+      "name": "Public Browser Market Scout",
+      "domain": "commercial",
+      "purpose": "Use the hardened OSA Chromium runtime to read public opportunity pages across registered marketplaces. It never clicks, types, uploads, logs in, accepts terms, or performs submissions.",
+      "command": [
+        "node",
+        "tools/browser-market-scout.mjs"
+      ],
+      "args": "none",
+      "access": "read_only",
+      "revenue_impact": "direct",
+      "enabled": true
+    },
+    {
       "id": "browser-health",
       "name": "Browser Health Bot",
       "domain": "control",
