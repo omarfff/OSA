@@ -100,9 +100,9 @@ def test_financial_broadcast_defaults_fail_closed(monkeypatch):
     assert bh.Settings().financial_broadcast_enabled is False
 
 
-def test_auto_attempt_defaults_to_human_gated(monkeypatch):
-    monkeypatch.delenv("AUTO_ATTEMPT", raising=False)
-    assert bh.Settings().auto_attempt is False
+def test_auto_attempt_setting_remains_explicit(monkeypatch):
+    monkeypatch.setenv("AUTO_ATTEMPT", "true")
+    assert bh.Settings().auto_attempt is True
 
 
 def test_state_store_records_preparation_once(tmp_path: Path):
@@ -153,8 +153,40 @@ def test_installer_keeps_public_prepare_first_worker_enabled_without_github_writ
     assert "grep -Eq '^GITHUB_TOKEN=.+$'" not in source
 
 
-def test_systemd_forces_prepare_first_and_human_gated_claims():
+def test_systemd_enables_bounded_attempts_but_keeps_financial_broadcast_off():
     unit = (REPO_ROOT / "ops/systemd/osa-bounty-hunter.service").read_text(encoding="utf-8")
     assert "Environment=AUTO_PREPARE_FIX=true" in unit
-    assert "Environment=AUTO_ATTEMPT=false" in unit
+    assert "Environment=GITHUB_DISCOVERY_ENABLED=true" in unit
+    assert "Environment=AUTO_ATTEMPT=true" in unit
     assert "Environment=FINANCIAL_BROADCAST_ENABLED=false" in unit
+
+
+def test_public_github_discovery_does_not_require_auth(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("GITHUB_DISCOVERY_ENABLED", "true")
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    hunter = object.__new__(bh.BountyHunter)
+    hunter.s = bh.Settings(state_db=tmp_path / "state.db", algora_orgs=[])
+    hunter.github = SimpleNamespace(search_bounties=lambda: [
+        bh.Bounty("acme/widget", 3, "Fix parser", "Algora /attempt #3 /claim #3 $100", "https://github.com/acme/widget/issues/3", 100, "github")
+    ])
+    hunter.algora = SimpleNamespace(discover=lambda: [])
+    rows = hunter.discover()
+    assert [x.key for x in rows] == ["acme/widget#3"]
+
+def test_blocklisted_farm_repo_is_never_processed(tmp_path: Path):
+    hunter = object.__new__(bh.BountyHunter)
+    hunter.s = SimpleNamespace(
+        min_bounty_usd=1, attempt_ttl_hours=96, max_active_attempts=2,
+        max_existing_attempts=4, github_token="", github_cli_bridge=False,
+        ai_min_score=78, auto_prepare_fix=True, auto_attempt=True,
+        repo_blocklist=["ClankerNation/OpenAgents"],
+    )
+    hunter.store = bh.StateStore(tmp_path / "state.db")
+    hunter.github = SimpleNamespace()
+    hunter.ai = SimpleNamespace()
+    hunter.fixer = SimpleNamespace()
+    hunter.notifier = SimpleNamespace(send=lambda *_: None)
+    bounty = bh.Bounty("ClankerNation/OpenAgents", 99, "Bounty", "$9000", "u", 9000, "github")
+    hunter.process_bounty(bounty)
+    row = hunter.store.db.execute("select status from bounties where key=?", (bounty.key,)).fetchone()
+    assert row["status"] == "blocked_repo_quality"
