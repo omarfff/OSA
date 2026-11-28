@@ -190,3 +190,17 @@ def test_blocklisted_farm_repo_is_never_processed(tmp_path: Path):
     hunter.process_bounty(bounty)
     row = hunter.store.db.execute("select status from bounties where key=?", (bounty.key,)).fetchone()
     assert row["status"] == "blocked_repo_quality"
+
+
+def test_summary_exposes_state_without_secret_material(tmp_path: Path):
+    hunter = object.__new__(bh.BountyHunter)
+    hunter.s = SimpleNamespace(github_token="", github_cli_bridge=False, auto_attempt=True)
+    hunter.store = bh.StateStore(tmp_path / "state.db")
+    bounty = bh.Bounty("acme/widget", 1, "Fix parser", "body", "u", 125, "github")
+    hunter.store.upsert_bounty(bounty, score=88, status="prepared_tested")
+    hunter.store.record_preparation(bounty.key, {"workspace": "/secret/path"}, "prepared_tested")
+    data = hunter.summary()
+    assert data["ok"] is True
+    assert data["status_counts"]["prepared_tested"] == 1
+    assert data["authenticated_write_available"] is False
+    assert "workspace" not in str(data["recent_preparations"])
