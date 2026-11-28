@@ -96,10 +96,11 @@ export function findSubmissionId(value, wallet = '') {
     }
     if (typeof node !== 'object') return null;
     const worker = String(node.worker || node.workerAddress || node.worker_address || node.address || '').toLowerCase();
-    const id = node.submissionId || node.submission_id || node.id;
+    const explicitId = node.submissionId || node.submission_id || null;
+    const id = explicitId || (worker ? node.id : null);
     if (id && /^(?:sub[_-]|0x)?[a-z0-9_-]{8,}$/i.test(String(id))) {
       if (wantedWallet && worker === wantedWallet) return String(id);
-      if (!fallback && (!wantedWallet || !worker)) fallback = String(id);
+      if (explicitId && !fallback) fallback = String(id);
     }
     for (const child of Object.values(node)) {
       const found = walk(child);
@@ -111,6 +112,11 @@ export function findSubmissionId(value, wallet = '') {
 }
 
 export function paymentRisk(value) {
+  if (typeof value === 'string') {
+    const text = value.toLowerCase();
+    if (/requires[_ ]?payment[^a-z0-9]+true/.test(text)) return true;
+    if (/(?:submission|entry|payment)[_ ]?fee[^0-9]*0\.00*[1-9]/.test(text)) return true;
+  }
   let risky = false;
   function walk(node, key = '') {
     if (risky || node == null) return;
@@ -331,9 +337,8 @@ export async function runWorker({ dryRunOnly = String(process.env.OSA_TASKMARKET
       }
 
       // Intentionally omit --yes. Command checks are requester-controlled and
-      // are never executed locally by this worker.
-      // confirmation outside the verified free bounty path, the non-interactive
-      // process must fail rather than authorize payment.
+      // are never executed locally by this worker. The authoritative worker
+      // action was re-verified as zero-payment immediately before this write.
       const submitted = await runTaskmarket(['task', 'submit', candidate.id, '--file', artifactPath]);
       if (!submitted.ok) {
         considered[considered.length - 1].reasons.push('taskmarket_submit_failed');
