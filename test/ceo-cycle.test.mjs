@@ -12,7 +12,7 @@ test('CEO auto-execution excludes argumented, write and financial agents', () =>
     { id: 'money', args: 'none', enabled: true, access: 'financial' },
   ];
   const plan = executableSafePlan('NEAR Agent Market cross-owner paid settlement', agents);
-  assert.deepEqual(plan.map((x) => x.id), ['near-market-scout', 'near-listing-spec']);
+  assert.deepEqual(plan.map((x) => x.id), ['near-market-scout', 'near-listing-spec', 'payment-watch']);
 });
 
 test('CEO cycle executes safe planned agents and grounds a CEO decision', async () => {
