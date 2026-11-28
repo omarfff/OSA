@@ -170,7 +170,7 @@ class Settings:
     openai_api_key: str = field(default_factory=lambda: os.getenv("OPENAI_API_KEY", "").strip())
     openai_model: str = field(default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-5.6-terra"))
     ai_router_path: str = field(default_factory=lambda: os.getenv("OSA_AI_ROUTER_WRAPPER", "/opt/osa/gitops/OSA/ops/ai-router-with-brain-env.sh"))
-    ai_router_provider: str = field(default_factory=lambda: os.getenv("OSA_AI_ROUTER_PROVIDER", "gemini"))
+    ai_router_provider: str = field(default_factory=lambda: os.getenv("OSA_AI_ROUTER_PROVIDER", "ollama,gemini"))
     ai_min_score: int = field(default_factory=lambda: env_int("AI_MIN_SCORE", 78))
     max_repo_context_bytes: int = field(default_factory=lambda: env_int("MAX_REPO_CONTEXT_BYTES", 120000))
     auto_prepare_fix: bool = field(default_factory=lambda: env_bool("AUTO_PREPARE_FIX", True))
