@@ -6,6 +6,7 @@ BASE_URL = "https://superteam.fun"
 STATE_DIR = Path(os.getenv("OSA_SUPERTEAM_STATE_DIR", "/var/lib/osa-superteam-agent"))
 PERSISTENT_CREDENTIAL_FILE = Path("/var/lib/osa-superteam-agent/credentials.env")
 SYSTEMD_CREDENTIAL_FILE = Path("/run/credentials/osa-superteam-agent.service/superteam-agent.env")
+ROOT_CREDENTIAL_FILE = Path("/etc/osa/secrets/superteam-agent.env")
 ALLOWED_ACCESS = {"AGENT_ALLOWED", "AGENT_ONLY"}
 
 
@@ -15,6 +16,10 @@ def credential_file() -> Path:
         return Path(explicit)
     if PERSISTENT_CREDENTIAL_FILE.is_file():
         return PERSISTENT_CREDENTIAL_FILE
+    if SYSTEMD_CREDENTIAL_FILE.is_file():
+        return SYSTEMD_CREDENTIAL_FILE
+    if ROOT_CREDENTIAL_FILE.is_file():
+        return ROOT_CREDENTIAL_FILE
     return SYSTEMD_CREDENTIAL_FILE
 
 
