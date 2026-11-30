@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { loadRegistry, runAgentBrowser, classifyGate, normalizeTarget } from './osa-browser-runtime.mjs';
 
-const DEFAULT_SITES = ['algora','superteam','laborx','layer3'];
+const DEFAULT_SITES = ['superteam','laborx','github-bounties'];
 const MAX_TEXT = 12000;
 
 function clean(text='') {
