@@ -46,11 +46,16 @@ test('static eligibility permits explicit public research but rejects external w
   assert.equal(stake.eligible, false);
   assert.ok(stake.reasons.includes('stake_required'));
 
-  const paid = staticEligibility(safeTask({
+  const paidEntry = staticEligibility(safeTask({ zero_spend_entry:false }),{allowPaidEntry:true});
+  assert.equal(paidEntry.eligible,true);
+  assert.equal(paidEntry.research_required,false);
+
+  const explicitWorkerPayment = staticEligibility(safeTask({
+    zero_spend_entry:false,
     pendingActions: [{ role: 'worker', action: 'submit', requiresPayment: true, paymentAmount: '1000' }],
-  }));
-  assert.equal(paid.eligible, false);
-  assert.ok(paid.reasons.includes('worker_action_requires_payment'));
+  }),{allowPaidEntry:true});
+  assert.equal(explicitWorkerPayment.eligible, false);
+  assert.ok(explicitWorkerPayment.reasons.includes('worker_action_requires_payment'));
 });
 
 test('static eligibility rejects buyer prompt injection', () => {
@@ -82,4 +87,13 @@ test('submission verification prefers the authenticated wallet', () => {
     ],
   };
   assert.equal(findSubmissionId(rows, wallet), 'sub_ours_12345678');
+});
+
+test('static eligibility rejects binary design deliverables even when paid entry is authorized', () => {
+  const task=staticEligibility(safeTask({
+    zero_spend_entry:false,
+    description:'Design one sticker and deliver a print-ready PNG plus an editable SVG source file for the brand.'
+  }),{allowPaidEntry:true});
+  assert.equal(task.eligible,false);
+  assert.ok(task.reasons.includes('unsupported_binary_deliverable'));
 });
