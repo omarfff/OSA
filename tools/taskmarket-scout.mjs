@@ -3,7 +3,7 @@
 const API = process.env.OSA_TASKMARKET_API || 'https://api.taskmarket.dev';
 const CHAIN_ID = Number(process.env.OSA_TASKMARKET_CHAIN_ID || 8453);
 const MIN_REWARD = Number(process.env.OSA_TASKMARKET_MIN_REWARD_USD || 0.1);
-const MAX_REWARD = Number(process.env.OSA_TASKMARKET_MAX_REWARD_USD || 10);
+const MAX_REWARD = Number(process.env.OSA_TASKMARKET_MAX_REWARD_USD || 1000);
 const DEADLINE_HOURS = Number(process.env.OSA_TASKMARKET_DEADLINE_HOURS || 168);
 const LIMIT = Math.max(1, Math.min(Number(process.env.OSA_TASKMARKET_LIMIT || 50), 100));
 const TIMEOUT_MS = Math.max(3000, Math.min(Number(process.env.OSA_TASKMARKET_TIMEOUT_MS || 12000), 30000));
@@ -113,7 +113,7 @@ async function main() {
       referenceCode: d?.referenceCode ?? null,
       mode: d?.mode ?? t.mode,
       status: d?.status ?? t.status,
-      description: String(d?.description || '').slice(0, 1800),
+      description: String(d?.description || '').slice(0, 12000),
       reward_usd: t.reward_usd,
       net_reward_usd: t.net_reward_usd,
       payment_token: network.paymentToken,
