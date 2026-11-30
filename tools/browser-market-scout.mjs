@@ -1,11 +1,43 @@
 #!/usr/bin/env node
-import { loadRegistry, runAgentBrowser, classifyGate } from './osa-browser-runtime.mjs';
+import { loadRegistry, runAgentBrowser, classifyGate, normalizeTarget } from './osa-browser-runtime.mjs';
 
 const DEFAULT_SITES = ['algora','superteam','laborx','layer3'];
 const MAX_TEXT = 12000;
 
 function clean(text='') {
   return String(text).replace(/[\u0000-\u001f]+/g,' ').replace(/\s+/g,' ').trim();
+}
+
+function htmlToText(html='') {
+  return String(html)
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ')
+    .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi,' ')
+    .replace(/<[^>]+>/g,'\n')
+    .replace(/&nbsp;/gi,' ')
+    .replace(/&amp;/gi,'&')
+    .replace(/&lt;/gi,'<')
+    .replace(/&gt;/gi,'>')
+    .replace(/&#39;/g,"'")
+    .replace(/&quot;/gi,'"')
+    .slice(0,200000);
+}
+
+async function publicHttpFallback(site, timeoutMs) {
+  const start=normalizeTarget(site,site.startUrl);
+  const res=await fetch(start,{
+    redirect:'follow',
+    headers:{
+      'accept':'text/html,application/xhtml+xml',
+      'user-agent':'Mozilla/5.0 (compatible; OSA-Market-Scout/2.0; +https://github.com/omarfff/OSA)'
+    },
+    signal:AbortSignal.timeout(timeoutMs)
+  });
+  const finalUrl=normalizeTarget(site,res.url || start);
+  if(!res.ok) return {ok:false,status:res.status,url:finalUrl,reason:`http_${res.status}`};
+  const html=(await res.text()).slice(0,300000);
+  const text=htmlToText(html).slice(0,MAX_TEXT);
+  return {ok:text.trim().length>0,status:res.status,url:finalUrl,text};
 }
 
 export function signalLines(text='') {
@@ -22,23 +54,69 @@ export function siteNames(env=process.env) {
 export async function scanSite(name, registry, opts={}) {
   const site=registry.sites[name];
   if(!site) return {site:name,ok:false,reason:'site_not_registered'};
-  const opened=await runAgentBrowser(site,'open',[site.startUrl],opts);
-  if(!opened.ok) return {site:name,ok:false,reason:'open_failed',stderr:clean(opened.stderr).slice(0,1000)};
-  const urlRes=await runAgentBrowser(site,'get',['url'],opts);
-  const readRes=await runAgentBrowser(site,'read',[],opts);
-  const url=clean(urlRes.stdout);
-  const text=String(readRes.stdout||'').slice(0,MAX_TEXT);
-  const gate=classifyGate({text});
-  return {
-    site:name,
-    ok:Boolean(urlRes.ok&&readRes.ok),
-    url,
-    gate,
-    public_readable:gate==='none',
-    signals:signalLines(text),
-    text_chars:text.length,
-    errors:[urlRes.stderr,readRes.stderr].filter(Boolean).map(clean).join('\n').slice(0,1500),
-  };
+  const timeoutMs=Math.max(3000,Math.min(Number(opts.timeoutMs||8000),20000));
+
+  let opened;
+  try {
+    opened=await runAgentBrowser(site,'open',[site.startUrl],opts);
+  } catch(err) {
+    opened={ok:false,stderr:String(err?.message||err)};
+  }
+
+  if(opened.ok) {
+    const urlRes=await runAgentBrowser(site,'get',['url'],opts);
+    const readRes=await runAgentBrowser(site,'read',[],opts);
+    const url=clean(urlRes.stdout);
+    const text=String(readRes.stdout||'').slice(0,MAX_TEXT);
+    const gate=classifyGate({text});
+    const publicReadable=Boolean(urlRes.ok&&readRes.ok&&gate==='none'&&text.trim());
+    return {
+      site:name,
+      ok:publicReadable,
+      via:'browser',
+      url,
+      gate,
+      public_readable:publicReadable,
+      signals:signalLines(text),
+      text_chars:text.length,
+      errors:[urlRes.stderr,readRes.stderr].filter(Boolean).map(clean).join('\n').slice(0,1500),
+    };
+  }
+
+  try {
+    const fallback=await publicHttpFallback(site,timeoutMs);
+    if(fallback.ok) {
+      const gate=classifyGate({text:fallback.text,status:fallback.status});
+      return {
+        site:name,
+        ok:gate==='none',
+        via:'http_fallback',
+        url:fallback.url,
+        gate,
+        public_readable:gate==='none',
+        signals:signalLines(fallback.text),
+        text_chars:fallback.text.length,
+        browser_error:{
+          reason:'open_failed',
+          code:opened.code ?? null,
+          timed_out:Boolean(opened.timed_out),
+          stderr:clean(opened.stderr).slice(0,1000)
+        },
+        http_status:fallback.status
+      };
+    }
+    return {
+      site:name,ok:false,public_readable:false,reason:'browser_and_http_failed',
+      browser_error:{code:opened.code ?? null,timed_out:Boolean(opened.timed_out),stderr:clean(opened.stderr).slice(0,1000)},
+      http_error:fallback
+    };
+  } catch(err) {
+    return {
+      site:name,ok:false,public_readable:false,reason:'browser_and_http_failed',
+      browser_error:{code:opened.code ?? null,timed_out:Boolean(opened.timed_out),stderr:clean(opened.stderr).slice(0,1000)},
+      http_error:String(err?.message||err).slice(0,1000)
+    };
+  }
 }
 
 export async function runScout(opts={}) {
@@ -47,21 +125,29 @@ export async function runScout(opts={}) {
   const timeoutMs=Math.max(3000,Math.min(Number((opts.env||process.env).OSA_BROWSER_MARKET_ACTION_TIMEOUT_MS||8000),20000));
   for(const name of siteNames(opts.env||process.env)) {
     try { results.push(await scanSite(name,registry,{...opts,timeoutMs})); }
-    catch(err){ results.push({site:name,ok:false,reason:String(err?.message||err).slice(0,500)}); }
+    catch(err){ results.push({site:name,ok:false,public_readable:false,reason:String(err?.message||err).slice(0,500)}); }
   }
+  const readable=results.filter((x)=>x.public_readable).map((x)=>x.site);
+  const failed=results.filter((x)=>!x.public_readable).map((x)=>({site:x.site,reason:x.reason||x.gate||'unreadable'}));
   return {
-    ok:true,
+    ok:readable.length>0,
     external_effect:false,
     mode:'public_read_only',
+    degraded:readable.length>0 && readable.length<results.length,
+    business_outcome:readable.length>0 ? 'market_sources_read' : 'all_market_sources_failed',
     sites_scanned:results.length,
-    readable_sites:results.filter((x)=>x.public_readable).map((x)=>x.site),
+    readable_sites:readable,
+    failed_sites:failed,
     gated_sites:results.filter((x)=>x.gate&&x.gate!=='none').map((x)=>({site:x.site,gate:x.gate})),
     results,
   };
 }
 
 if(import.meta.url===new URL(process.argv[1], 'file://').href){
-  runScout().then((r)=>console.log(JSON.stringify(r,null,2))).catch((e)=>{
+  runScout().then((r)=>{
+    console.log(JSON.stringify(r,null,2));
+    if(!r.ok) process.exitCode=2;
+  }).catch((e)=>{
     console.error(JSON.stringify({ok:false,error:String(e?.message||e)}));
     process.exitCode=1;
   });
