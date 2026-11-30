@@ -4,13 +4,26 @@ from pathlib import Path
 
 BASE_URL = "https://superteam.fun"
 STATE_DIR = Path(os.getenv("OSA_SUPERTEAM_STATE_DIR", "/var/lib/osa-superteam-agent"))
-CREDENTIAL_FILE = Path(os.getenv("OSA_SUPERTEAM_CREDENTIAL_FILE", "/run/credentials/osa-superteam-agent.service/superteam-agent.env"))
+PERSISTENT_CREDENTIAL_FILE = Path("/var/lib/osa-superteam-agent/credentials.env")
+SYSTEMD_CREDENTIAL_FILE = Path("/run/credentials/osa-superteam-agent.service/superteam-agent.env")
 ALLOWED_ACCESS = {"AGENT_ALLOWED", "AGENT_ONLY"}
+
+
+def credential_file() -> Path:
+    explicit = os.getenv("OSA_SUPERTEAM_CREDENTIAL_FILE")
+    if explicit:
+        return Path(explicit)
+    if PERSISTENT_CREDENTIAL_FILE.is_file():
+        return PERSISTENT_CREDENTIAL_FILE
+    return SYSTEMD_CREDENTIAL_FILE
 
 
 def read_env(path: Path) -> dict[str, str]:
     if path.is_symlink() or not path.is_file():
         raise RuntimeError("credential_file_invalid")
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if mode & 0o077:
+        raise RuntimeError("credential_file_permissions_too_open")
     values = {}
     for raw in path.read_text().splitlines():
         line = raw.strip()
@@ -104,7 +117,7 @@ def main() -> int:
         print(json.dumps({"status": "already_submitted_exactly_once", "listing_id": listing_id, "submitted": False}))
         return 0
     payload = validate_manifest(listing, manifest)
-    creds = read_env(CREDENTIAL_FILE)
+    creds = read_env(credential_file())
     api_key = creds.get("SUPERTEAM_AGENT_API_KEY")
     if not api_key:
         raise RuntimeError("api_key_missing")
