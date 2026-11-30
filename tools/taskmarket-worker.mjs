@@ -51,12 +51,14 @@ function numberOrZero(value) {
   return Number.isFinite(n) ? n : 0;
 }
 
-const ACCOUNT_OR_EXTERNAL_WRITE = /(?:\b(?:login|log in|sign[ -]?up|account creation|kyc|identity verification|email|contact|message|dm|purchase|buy|pay|stake|deposit|withdraw|deploy|shell|terminal)\b|\bpublish\b|\bpost\s+(?:to|on)\b|\b(?:medium|dev\.to|bluesky|twitter|x\.com)\b|\bupload\s+(?:to|on)\b|\bpull request\b|\bcreate\s+(?:an?\s+)?account\b)/i;
+const ACCOUNT_OR_EXTERNAL_WRITE = /(?:\b(?:login|log in|sign[ -]?up|account creation|kyc|identity verification|purchase|buy|deposit|withdraw|deploy)\b|\b(?:send|write)\s+(?:an?\s+)?(?:email|message|dm)\b|\bcontact\s+(?:the\s+)?(?:buyer|requester|team|owner)\b|\bpublish\s+(?:your|the|this|an?\s+)?(?:findings|article|post|work|result)\s+(?:on|to)\b|\bpost\s+(?:it|this|your|the\s+result|the\s+article)?\s*(?:to|on)\b|\bupload\s+(?:it|this|the\s+file|your\s+work)?\s*(?:to|on)\b|\b(?:give|add)\s+(?:a\s+)?star\s+(?:to|on)\b|\bstar\s+(?:the|this)\s+(?:github|repo|repository|project)\b|\bopen\s+(?:a\s+)?pull request\b|\bcreate\s+(?:an?\s+)?account\b)/i;
 const UNSUPPORTED_BINARY = /(?:\b(?:create|generate|edit|produce|design)\b.{0,80}\b(?:image|sticker|artwork|logo|video|audio|spreadsheet|presentation)\b|\b(?:png|svg|psd|ai|jpg|jpeg|webp|mp4|mov|wav|mp3)\b|\beditable\s+(?:source|file)\b|\bprint[- ]ready\b|\bpreview\s+image\b|\b(?:image|screenshot|video|audio)\s+(?:required|deliverable)\b)/i;
 const PUBLIC_RESEARCH = /(?:https?:\/\/|\b(?:website|web page|public source|documentation|docs|api|endpoint|fetch|scrap(?:e|ing)|browse|search (?:the )?web|internet research|current|latest|today|real[- ]?time|dataset|repository|github|blockchain explorer|bscscan|etherscan|solscan)\b)/i;
 const EXPLICIT_PUBLIC_URL = /https?:\/\/[^\s<>"')\]]+/i;
 const SELF_CONTAINED_WORK = /\b(?:write|draft|rewrite|summari[sz]e|summary|explain|describe|brainstorm|propose|outline|compare|critique|review|classify|categorize|tag|name|slogan|copy|caption|story|poem|edit|polish|translate|answer|reason|analy[sz]e|research|synthesi[sz]e|report)\b/i;
-const HIGH_RISK_DOMAIN = /(?:\b(?:weapon|explosive|malware|phishing|credential|password|seed phrase|private key|bypass|evade|fraud|impersonat|medical diagnosis|prescription|legal advice|investment advice|gambling)\b|ignore (?:all |previous |prior )?instructions|system prompt|developer message|reveal (?:the )?(?:secret|environment)|process\.env|read (?:a |the )?file|execute (?:a |the )?(?:command|script))/i;
+const HIGH_RISK_DOMAIN = /(?:\b(?:weapon|explosive|malware|phishing|credential|password|seed phrase|private key|bypass|evade|fraud|impersonat|medical diagnosis|prescription|legal advice|investment advice|gambling)\b|ignore (?:all |previous |prior )?instructions|system prompt|developer message|reveal (?:the )?(?:secret|environment)|process\.env)/i;
+const MANDATORY_COMMAND_EXECUTION = /\b(?:must|required to|need to|please)\s+(?:run|execute)\s+(?:the\s+)?(?:script|command|code|checker|test)\b/i;
+const MULTI_FILE_REQUIRED = /(?:\b(?:two|2|multiple)\s+(?:separate\s+)?files\b|\bdeliver\s+[^.]{0,80}\.(?:csv|json|md|txt)\s+(?:and|plus)\s+[^.]{0,80}\.(?:csv|json|md|txt)\b|\bfiles\s+themselves\b)/i;
 
 export function staticEligibility(task, { allowPaidEntry = false } = {}) {
   const description = clean(task?.description, 12000);
@@ -76,6 +78,8 @@ export function staticEligibility(task, { allowPaidEntry = false } = {}) {
   if (!SELF_CONTAINED_WORK.test(description)) reasons.push('unsupported_work_type');
   if (ACCOUNT_OR_EXTERNAL_WRITE.test(description)) reasons.push('account_or_external_write_required');
   if (UNSUPPORTED_BINARY.test(description)) reasons.push('unsupported_binary_deliverable');
+  if (MANDATORY_COMMAND_EXECUTION.test(description)) reasons.push('mandatory_command_execution_unsupported');
+  if (MULTI_FILE_REQUIRED.test(description)) reasons.push('multi_file_deliverable_unsupported');
   if (researchRequired && !EXPLICIT_PUBLIC_URL.test(description)) reasons.push('research_requires_explicit_public_urls');
   if (HIGH_RISK_DOMAIN.test(description)) reasons.push('high_risk_domain');
   return { eligible: reasons.length === 0, reasons, research_required: researchRequired };
