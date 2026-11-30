@@ -11,7 +11,7 @@
       "id": "taskmarket-scout",
       "name": "TaskMarket Base Scout",
       "domain": "commercial",
-      "purpose": "Read official TaskMarket Base Mainnet funded task state directly and rank zero-spend USDC work without using an LLM.",
+      "purpose": "Read official TaskMarket Base Mainnet funded task state directly and rank all candidate work; execution policy is applied separately.",
       "command": [
         "node",
         "tools/taskmarket-scout.mjs"
@@ -23,9 +23,9 @@
     },
     {
       "id": "taskmarket-worker",
-      "name": "TaskMarket Zero-Spend Worker",
+      "name": "TaskMarket Bounded Revenue Worker",
       "domain": "commercial",
-      "purpose": "Autonomously solve and submit at most one self-contained, zero-spend TaskMarket Base bounty per run. It refuses stake, paid entry, external-data research, identity gates, embedded machine instructions, and any task that cannot be verified before submission.",
+      "purpose": "Autonomously solve and submit at most one verified TaskMarket Base bounty per run. It may read explicit public research sources, but refuses KYC/identity gates, account creation, external publishing/account writes, stake, unbounded fees, embedded machine instructions, and unverifiable deliverables.",
       "command": [
         "node",
         "tools/taskmarket-worker.mjs"
