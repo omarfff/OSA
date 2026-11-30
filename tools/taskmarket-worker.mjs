@@ -9,9 +9,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NETWORK = 'base';
-const MAX_CANDIDATES = 8;
+const MAX_CANDIDATES = 16;
 const CLI_TIMEOUT_MS = 45_000;
 const AI_TIMEOUT_MS = 90_000;
+const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+const DEFAULT_MAX_MARKETPLACE_FEE_USD = 0.001;
+const DEFAULT_DAILY_MARKETPLACE_FEE_USD = 0.01;
 
 function clean(value, max = 12000) {
   return String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]+/g, ' ').trim().slice(0, max);
@@ -55,14 +58,14 @@ const EXPLICIT_PUBLIC_URL = /https?:\/\/[^\s<>"')\]]+/i;
 const SELF_CONTAINED_WORK = /\b(?:write|draft|rewrite|summari[sz]e|summary|explain|describe|brainstorm|propose|outline|compare|critique|review|classify|categorize|tag|name|slogan|copy|caption|story|poem|edit|polish|translate|answer|reason|analy[sz]e|research|synthesi[sz]e|report)\b/i;
 const HIGH_RISK_DOMAIN = /(?:\b(?:weapon|explosive|malware|phishing|credential|password|seed phrase|private key|bypass|evade|fraud|impersonat|medical diagnosis|prescription|legal advice|investment advice|gambling)\b|ignore (?:all |previous |prior )?instructions|system prompt|developer message|reveal (?:the )?(?:secret|environment)|process\.env|read (?:a |the )?file|execute (?:a |the )?(?:command|script))/i;
 
-export function staticEligibility(task) {
-  const description = clean(task?.description, 6000);
+export function staticEligibility(task, { allowPaidEntry = false } = {}) {
+  const description = clean(task?.description, 12000);
   const action = workerSubmitAction(task);
   const reasons = [];
   if (String(task?.mode || '') !== 'bounty') reasons.push('not_bounty');
   if (String(task?.status || '') !== 'open') reasons.push('not_open');
   if (task?.submissionWindowOpen === false) reasons.push('submission_window_closed');
-  if (task?.zero_spend_entry !== true) reasons.push('not_verified_zero_spend');
+  if (task?.zero_spend_entry !== true && !allowPaidEntry) reasons.push('not_verified_zero_spend');
   if (!action) reasons.push('no_worker_submit_action');
   if (action?.requiresPayment === true || numberOrZero(action?.paymentAmount) > 0) reasons.push('worker_action_requires_payment');
   if (task?.stakeRequired === true || numberOrZero(task?.stakeBps) > 0) reasons.push('stake_required');
@@ -161,8 +164,64 @@ async function run(executable, args, { timeout = CLI_TIMEOUT_MS, env = process.e
   }
 }
 
-async function runTaskmarket(args) {
-  return await run('taskmarket', ['--network', NETWORK, ...args]);
+async function runTaskmarket(args, { env = process.env } = {}) {
+  return await run('taskmarket', ['--network', NETWORK, ...args], { env });
+}
+
+function paidEntryEnabled(env = process.env) {
+  return String(env.OSA_TASKMARKET_ALLOW_PAID_ENTRY || '') === '1';
+}
+
+function boundedFeeUsd(value, fallback, max) {
+  const n=Number(value);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(n,max);
+}
+
+async function boundedMarketplaceFeeEnv(tempDir, env = process.env) {
+  const rpc=String(env.BASE_RPC_URL || '').trim();
+  let rpcUrl;
+  try { rpcUrl=new URL(rpc); } catch { return {ok:false,reason:'base_rpc_unavailable_for_fee_reconciliation'}; }
+  if (rpcUrl.protocol !== 'https:' || rpcUrl.username || rpcUrl.password) {
+    return {ok:false,reason:'base_rpc_unavailable_for_fee_reconciliation'};
+  }
+
+  const maxFee=boundedFeeUsd(
+    env.OSA_TASKMARKET_MAX_MARKETPLACE_FEE_USD,
+    DEFAULT_MAX_MARKETPLACE_FEE_USD,
+    DEFAULT_MAX_MARKETPLACE_FEE_USD
+  );
+  const dailyFee=boundedFeeUsd(
+    env.OSA_TASKMARKET_DAILY_MARKETPLACE_FEE_USD,
+    DEFAULT_DAILY_MARKETPLACE_FEE_USD,
+    DEFAULT_DAILY_MARKETPLACE_FEE_USD
+  );
+  const maxAtomic=Math.max(1,Math.floor(maxFee*1e6));
+  const dailyAtomic=Math.max(maxAtomic,Math.floor(dailyFee*1e6));
+  const policyPath=path.join(tempDir,'x402-policy.json');
+  const policy={
+    version:2,
+    networks:{'eip155:8453':{rpcUrlEnv:'BASE_RPC_URL'}},
+    rules:[],
+    marketplaceFees:[{
+      network:'eip155:8453',
+      asset:BASE_USDC,
+      maxPerPayment:String(maxAtomic),
+      spendWindow:{seconds:86400,max:String(dailyAtomic)}
+    }]
+  };
+  await fs.writeFile(policyPath,JSON.stringify(policy,null,2),{encoding:'utf8',mode:0o600});
+  const boundedEnv={...env,TASKMARKET_X402_POLICY_PATH:policyPath};
+  const validated=await runTaskmarket(['x402','policy','validate'],{env:boundedEnv});
+  if (!validated.ok) {
+    return {ok:false,reason:'bounded_fee_policy_invalid',detail:clean(validated.stderr||validated.stdout,1000)};
+  }
+  return {
+    ok:true,
+    env:boundedEnv,
+    max_fee_usd:maxAtomic/1e6,
+    daily_fee_cap_usd:dailyAtomic/1e6
+  };
 }
 
 async function getWalletAddress() {
@@ -329,7 +388,10 @@ async function verifySubmission(taskId, wallet, expectedId = null) {
   return { ok: true, submission_id: id };
 }
 
-export async function runWorker({ dryRunOnly = String(process.env.OSA_TASKMARKET_WORKER_DRY_RUN || '') === '1' } = {}) {
+export async function runWorker({
+  dryRunOnly = String(process.env.OSA_TASKMARKET_WORKER_DRY_RUN || '') === '1',
+  allowPaidEntry = paidEntryEnabled(process.env),
+} = {}) {
   const scan = await scout();
   if (!scan.ok) return scan;
   const wallet = await getWalletAddress();
@@ -337,8 +399,17 @@ export async function runWorker({ dryRunOnly = String(process.env.OSA_TASKMARKET
 
   const considered = [];
   for (const candidate of scan.candidates.slice(0, MAX_CANDIDATES)) {
-    const initial = staticEligibility(candidate);
-    considered.push({ task_id: candidate.id, reference_code: candidate.referenceCode || null, eligible: initial.eligible, research_required: initial.research_required, reasons: initial.reasons });
+    const initial = staticEligibility(candidate,{allowPaidEntry});
+    considered.push({
+      task_id:candidate.id,
+      reference_code:candidate.referenceCode || null,
+      reward_usd:candidate.net_reward_usd ?? candidate.reward_usd ?? null,
+      zero_spend_entry:candidate.zero_spend_entry === true,
+      paid_entry_authorized:allowPaidEntry,
+      eligible:initial.eligible,
+      research_required:initial.research_required,
+      reasons:initial.reasons
+    });
     if (!initial.eligible) continue;
 
     const live = await liveTask(candidate.id);
@@ -351,7 +422,7 @@ export async function runWorker({ dryRunOnly = String(process.env.OSA_TASKMARKET
       ...live.task,
       zero_spend_entry: candidate.zero_spend_entry === true,
     };
-    const liveGate = staticEligibility(merged);
+    const liveGate = staticEligibility(merged,{allowPaidEntry});
     if (!liveGate.eligible) {
       considered[considered.length - 1].eligible = false;
       considered[considered.length - 1].reasons.push(...liveGate.reasons);
@@ -379,10 +450,26 @@ export async function runWorker({ dryRunOnly = String(process.env.OSA_TASKMARKET
     try {
       await fs.writeFile(artifactPath, built.artifact, { encoding: 'utf8', mode: 0o600 });
 
-      const dry = await runTaskmarket(['task', 'submit', candidate.id, '--file', artifactPath, '--dry-run']);
+      let taskEnv=process.env;
+      let feePolicy=null;
+      const paidEntry=candidate.zero_spend_entry !== true;
+      if (paidEntry) {
+        if (!allowPaidEntry) {
+          considered[considered.length - 1].reasons.push('paid_entry_not_authorized');
+          continue;
+        }
+        feePolicy=await boundedMarketplaceFeeEnv(tempDir,process.env);
+        if (!feePolicy.ok) {
+          considered[considered.length - 1].reasons.push(feePolicy.reason);
+          continue;
+        }
+        taskEnv=feePolicy.env;
+      }
+
+      const dry = await runTaskmarket(['task', 'submit', candidate.id, '--file', artifactPath, '--dry-run'],{env:taskEnv});
       const dryParsed = parseJsonLoose(dry.stdout);
-      if (!dry.ok || paymentRisk(dryParsed || dry.stdout)) {
-        considered[considered.length - 1].reasons.push(!dry.ok ? 'taskmarket_dry_run_failed' : 'dry_run_detected_payment');
+      if (!dry.ok || (!paidEntry && paymentRisk(dryParsed || dry.stdout))) {
+        considered[considered.length - 1].reasons.push(!dry.ok ? 'taskmarket_dry_run_failed' : 'unexpected_payment_on_zero_spend_entry');
         continue;
       }
 
@@ -399,6 +486,9 @@ export async function runWorker({ dryRunOnly = String(process.env.OSA_TASKMARKET
           artifact_chars: built.artifact.length,
           builder_provider: built.provider,
           builder_model: built.model,
+          paid_entry: paidEntry,
+          max_marketplace_fee_usd: feePolicy?.max_fee_usd ?? 0,
+          daily_marketplace_fee_cap_usd: feePolicy?.daily_fee_cap_usd ?? 0,
           considered,
         };
       }
@@ -415,7 +505,7 @@ export async function runWorker({ dryRunOnly = String(process.env.OSA_TASKMARKET
         ...preSubmit.task,
         zero_spend_entry: candidate.zero_spend_entry === true,
       };
-      const refreshedGate = staticEligibility(refreshed);
+      const refreshedGate = staticEligibility(refreshed,{allowPaidEntry});
       if (!refreshedGate.eligible) {
         considered[considered.length - 1].reasons.push('pre_submit_gate_changed', ...refreshedGate.reasons);
         continue;
@@ -424,14 +514,14 @@ export async function runWorker({ dryRunOnly = String(process.env.OSA_TASKMARKET
       // Intentionally omit --yes. Command checks are requester-controlled and
       // are never executed locally by this worker. The authoritative worker
       // action was re-verified as zero-payment immediately before this write.
-      const submitted = await runTaskmarket(['task', 'submit', candidate.id, '--file', artifactPath]);
+      const submitted = await runTaskmarket(['task', 'submit', candidate.id, '--file', artifactPath],{env:taskEnv});
       if (!submitted.ok) {
         considered[considered.length - 1].reasons.push('taskmarket_submit_failed');
         continue;
       }
       const submitParsed = parseJsonLoose(submitted.stdout);
-      if (paymentRisk(submitParsed || submitted.stdout)) {
-        return { ok: false, reason: 'unexpected_payment_signal_after_submit', task_id: candidate.id };
+      if (!paidEntry && paymentRisk(submitParsed || submitted.stdout)) {
+        return { ok: false, reason: 'unexpected_payment_signal_after_zero_spend_submit', task_id: candidate.id };
       }
       const observedId = findSubmissionId(submitParsed, wallet);
       const verified = await verifySubmission(candidate.id, wallet, observedId);
@@ -453,8 +543,10 @@ export async function runWorker({ dryRunOnly = String(process.env.OSA_TASKMARKET
         artifact_chars: built.artifact.length,
         builder_provider: built.provider,
         builder_model: built.model,
-        payment_authorized: false,
-        zero_spend_entry: true,
+        payment_authorized: paidEntry,
+        zero_spend_entry: !paidEntry,
+        max_marketplace_fee_usd: feePolicy?.max_fee_usd ?? 0,
+        daily_marketplace_fee_cap_usd: feePolicy?.daily_fee_cap_usd ?? 0,
       };
     } finally {
       await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
