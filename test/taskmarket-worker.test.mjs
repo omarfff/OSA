@@ -26,13 +26,21 @@ function safeTask(overrides = {}) {
 }
 
 test('static eligibility accepts self-contained zero-spend writing work', () => {
-  assert.deepEqual(staticEligibility(safeTask()), { eligible: true, reasons: [] });
+  assert.deepEqual(staticEligibility(safeTask()), { eligible: true, reasons: [], research_required: false });
 });
 
-test('static eligibility rejects external-data, stake and paid-entry tasks', () => {
-  const external = staticEligibility(safeTask({ description: 'Search the web and summarize the latest blockchain transactions from BscScan.' }));
-  assert.equal(external.eligible, false);
-  assert.ok(external.reasons.includes('external_dependency_or_account_action'));
+test('static eligibility permits explicit public research but rejects external writes, stake and paid entry', () => {
+  const research = staticEligibility(safeTask({ description: 'Analyze the public documentation at https://example.com/docs and write a concise three-paragraph report with two findings.' }));
+  assert.equal(research.eligible, true);
+  assert.equal(research.research_required, true);
+
+  const vagueResearch = staticEligibility(safeTask({ description: 'Search the web for the latest product information and write a concise report with two findings.' }));
+  assert.equal(vagueResearch.eligible, false);
+  assert.ok(vagueResearch.reasons.includes('research_requires_explicit_public_urls'));
+
+  const externalWrite = staticEligibility(safeTask({ description: 'Research https://example.com and publish a concise article on Medium.' }));
+  assert.equal(externalWrite.eligible, false);
+  assert.ok(externalWrite.reasons.includes('account_or_external_write_required'));
 
   const stake = staticEligibility(safeTask({ stakeRequired: true }));
   assert.equal(stake.eligible, false);
