@@ -21,6 +21,41 @@ function htmlToText(html='') {
     .replace(/&#39;/g,"'")
     .replace(/&quot;/gi,'"')
     .slice(0,200000);
+
+}
+
+function jsonOpportunityText(raw='') {
+  let value;
+  try { value=JSON.parse(String(raw)); } catch { return String(raw); }
+  const rows=Array.isArray(value)
+    ? value
+    : Array.isArray(value?.listings) ? value.listings
+    : Array.isArray(value?.data) ? value.data
+    : Array.isArray(value?.items) ? value.items
+    : Array.isArray(value?.result?.items) ? value.result.items
+    : Array.isArray(value?.result) ? value.result
+    : [];
+  if(!rows.length) return JSON.stringify(value).slice(0,200000);
+  return rows.slice(0,120).map((x)=>{
+    const labels=Array.isArray(x?.labels)
+      ? x.labels.map((l)=>typeof l==='string'?l:(l?.name||'')).filter(Boolean).join(',')
+      : '';
+    const reward=x?.rewardAmount ?? x?.reward_amount ?? x?.reward ?? x?.totalReward ?? '';
+    const token=x?.rewardToken ?? x?.reward_token ?? x?.token ?? '';
+    const deadline=x?.deadline ?? x?.submissionDeadline ?? '';
+    const access=x?.agentAccess ?? x?.agent_access ?? '';
+    const url=x?.html_url ?? x?.url ?? (x?.slug?('https://superteam.fun/earn/listing/'+x.slug):'');
+    return [
+      'Opportunity:',x?.title||x?.name||'',
+      '| Reward:',reward,token,
+      '| Deadline:',deadline,
+      '| AgentAccess:',access,
+      '| Status:',x?.status||x?.state||'',
+      '| Type:',x?.type||'',
+      '| Labels:',labels,
+      '| URL:',url
+    ].join(' ');
+  }).join('\n');
 }
 
 async function publicHttpFallback(site, timeoutMs) {
@@ -28,16 +63,17 @@ async function publicHttpFallback(site, timeoutMs) {
   const res=await fetch(start,{
     redirect:'follow',
     headers:{
-      'accept':'text/html,application/xhtml+xml',
+      'accept':'application/json,text/html,application/xhtml+xml',
       'user-agent':'Mozilla/5.0 (compatible; OSA-Market-Scout/2.0; +https://github.com/omarfff/OSA)'
     },
     signal:AbortSignal.timeout(timeoutMs)
   });
   const finalUrl=normalizeTarget(site,res.url || start);
   if(!res.ok) return {ok:false,status:res.status,url:finalUrl,reason:`http_${res.status}`};
-  const html=(await res.text()).slice(0,300000);
-  const text=htmlToText(html).slice(0,MAX_TEXT);
-  return {ok:text.trim().length>0,status:res.status,url:finalUrl,text};
+  const body=(await res.text()).slice(0,300000);
+  const contentType=String(res.headers.get('content-type')||'');
+  const text=(/json/i.test(contentType)?jsonOpportunityText(body):htmlToText(body)).slice(0,MAX_TEXT);
+  return {ok:text.trim().length>0,status:res.status,url:finalUrl,text,content_type:contentType};
 }
 
 export function signalLines(text='') {
