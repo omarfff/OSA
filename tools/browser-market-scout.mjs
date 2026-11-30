@@ -103,7 +103,8 @@ export async function scanSite(name, registry, opts={}) {
     const urlRes=await runAgentBrowser(site,'get',['url'],opts);
     const readRes=await runAgentBrowser(site,'read',[],opts);
     const url=clean(urlRes.stdout);
-    const text=String(readRes.stdout||'').slice(0,MAX_TEXT);
+    const rawText=String(readRes.stdout||'');
+    const text=(/^\s*[\[{]/.test(rawText)?jsonOpportunityText(rawText):rawText).slice(0,MAX_TEXT);
     const gate=classifyGate({text});
     const publicReadable=Boolean(urlRes.ok&&readRes.ok&&gate==='none'&&text.trim());
     return {
