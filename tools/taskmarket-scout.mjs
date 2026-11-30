@@ -98,9 +98,8 @@ async function main() {
       zero_spend_entry: zeroSpendEntry(t),
       osa_score: score(t),
     }))
-    .filter((t) => t.zero_spend_entry)
     .sort((a, b) => b.osa_score - a.osa_score || b.net_reward_usd - a.net_reward_usd)
-    .slice(0, 8);
+    .slice(0, 16);
 
   const candidates = [];
   for (const t of ranked) {
@@ -109,7 +108,6 @@ async function main() {
     const d = detail || t;
     const workerEntry = workerEntryAction(d);
     const verifiedZeroSpend = verifiedZeroSpendEntry(d);
-    if (!verifiedZeroSpend) continue;
     candidates.push({
       id: t.id,
       referenceCode: d?.referenceCode ?? null,
@@ -131,6 +129,7 @@ async function main() {
       pendingActions: Array.isArray(d?.pendingActions) ? d.pendingActions : [],
       terms: d?.terms ?? null,
       zero_spend_entry: verifiedZeroSpend,
+      autonomous_entry_allowed: verifiedZeroSpend,
       worker_entry_action: workerEntry?.action ?? null,
       worker_entry_requires_payment: workerEntry?.requiresPayment ?? null,
       worker_entry_payment_amount: workerEntry?.paymentAmount ?? null,
@@ -147,7 +146,7 @@ async function main() {
     paymentToken: network.paymentToken,
     paymentMethod: network.paymentMethod,
     environment: network.environment,
-    filter: { min_reward_usd: MIN_REWARD, max_reward_usd: MAX_REWARD, deadline_hours: DEADLINE_HOURS, zero_spend_entry: true },
+    filter: { min_reward_usd: MIN_REWARD, max_reward_usd: MAX_REWARD, deadline_hours: DEADLINE_HOURS, zero_spend_preferred: true, discovery_includes_paid_entry: true },
     found: tasks.length,
     candidates,
     hasMore: Boolean(list?.hasMore),
