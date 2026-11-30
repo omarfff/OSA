@@ -35,7 +35,7 @@
       }
     },
     "superteam": {
-      "startUrl": "https://superteam.fun/earn/bounties",
+      "startUrl": "https://superteam.fun/api/listings?take=100&status=open",
       "domains": [
         "superteam.fun"
       ],
