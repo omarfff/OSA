@@ -15,6 +15,7 @@ PUBLIC_LISTINGS_URL = BASE_URL + "/api/listings?take=100&status=open"
 STATE_DIR = Path(os.getenv("OSA_SUPERTEAM_STATE_DIR", "/var/lib/osa-superteam-agent"))
 PERSISTENT_CREDENTIAL_FILE = Path("/var/lib/osa-superteam-agent/credentials.env")
 SYSTEMD_CREDENTIAL_FILE = Path("/run/credentials/osa-superteam-agent.service/superteam-agent.env")
+ROOT_CREDENTIAL_FILE = Path("/etc/osa/secrets/superteam-agent.env")
 ALLOWED_ACCESS = {"AGENT_ALLOWED", "AGENT_ONLY"}
 MAX_CANDIDATES = 12
 
@@ -48,6 +49,8 @@ def credential_file() -> Path | None:
         return PERSISTENT_CREDENTIAL_FILE
     if SYSTEMD_CREDENTIAL_FILE.is_file():
         return SYSTEMD_CREDENTIAL_FILE
+    if ROOT_CREDENTIAL_FILE.is_file():
+        return ROOT_CREDENTIAL_FILE
     return None
 
 
