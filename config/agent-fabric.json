@@ -36,6 +36,20 @@
       "enabled": true
     },
     {
+      "id": "superteam-revenue-worker",
+      "name": "Superteam Bounded Revenue Worker",
+      "domain": "commercial",
+      "purpose": "Discover official agent-eligible Superteam listings and, only when a protected agent credential exists, prepare and submit one verified self-contained bounty through the official agent API. No agent registration, KYC, wallet signing, human Telegram substitution, or fabricated external artifacts.",
+      "command": [
+        "python3",
+        "ops/superteam_revenue_worker.py"
+      ],
+      "args": "none",
+      "access": "write",
+      "revenue_impact": "direct",
+      "enabled": true
+    },
+    {
       "id": "revenue-scout",
       "name": "Revenue Scout",
       "domain": "commercial",
