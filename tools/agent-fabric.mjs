@@ -127,13 +127,13 @@ export function planForGoal(goal, agents) {
     }
   };
 
-  const explicitPaidMarket = /taskmarket|basedagents|funded task|paid task|first dollar|microtask|base mainnet|usdc task|x402 task|zero[- ]spend/.test(text);
+  const explicitPaidMarket = /taskmarket|basedagents|funded task|paid task|first dollar|microtask|base mainnet|usdc task|x402 task|zero[- ]spend|best revenue path|monetizable opportunit|revenue pipeline|advance verified revenue|time-to-cash/.test(text);
   const settlementCheck = /payment|settlement|payout|wallet|revenue truth|canonical revenue|paid\b/.test(text);
   const prospectWork = /lead|prospect|outreach|buyer|sales|mcp|endpoint|conversion/.test(text);
 
   if (explicitPaidMarket) {
-    add('taskmarket-scout', 'read official Base Mainnet task state directly; rank zero-spend USDC work before any LLM interpretation');
-    add('taskmarket-worker', 'after read-only qualification, autonomously submit at most one self-contained zero-spend Base bounty through the official CLI; write gate remains mandatory');
+    add('taskmarket-scout', 'read official Base Mainnet funded task state directly; rank executable work before any LLM interpretation');
+    add('taskmarket-worker', 'after read-only qualification, autonomously research allowed public sources and submit at most one verified Base bounty through the official CLI; account/KYC/write and payment gates remain mandatory');
   }
 
   if (/\bnear\b|agent market|mcp\/api preflight|cross-owner|وكيل.*سوق|سوق.*وكيل/.test(text)) {
