@@ -1,6 +1,29 @@
 -- OSA revenue-funnel production snapshot — 2026-11-30
--- Keeps external-effect work on internal agent-fabric and bounds TaskMarket paid-entry at the dispatcher.
--- Generated from the verified production definitions after repair.
+-- Verified production definitions after revenue execution and outcome-semantics repair.
+-- Keep Psychiatry domain separate.
+
+-- dispatch_business_blocker
+CREATE OR REPLACE FUNCTION osa_company.dispatch_business_blocker(p_stdout text)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  select case
+    when coalesce(p_stdout,'') ilike '%superteam_agent_credential_missing%'
+      and coalesce(p_stdout,'') ilike '%no_safe_executable_candidate%'
+      then 'No safe executable TaskMarket candidate in the current live set; Superteam agent credential is missing.'
+    when coalesce(p_stdout,'') ilike '%superteam_agent_credential_missing%'
+      then 'Superteam agent credential is missing; public discovery works but authenticated agent submission is unavailable.'
+    when coalesce(p_stdout,'') ilike '%no_safe_executable_superteam_candidate%'
+      then 'No safe executable Superteam candidate in the current live set.'
+    when coalesce(p_stdout,'') ilike '%no_safe_executable_candidate%'
+      then 'No safe executable TaskMarket candidate in the current live set.'
+    when coalesce(p_stdout,'') ilike '%all_market_sources_failed%'
+      then 'All configured market discovery sources failed during this run.'
+    else 'Execution completed without a verified external effect.'
+  end
+$function$;
 
 -- dispatch_incidents
 CREATE OR REPLACE FUNCTION osa_company.dispatch_incidents(p_date date DEFAULT ((now() AT TIME ZONE 'Africa/Cairo'::text))::date, p_limit integer DEFAULT 3)
@@ -191,7 +214,8 @@ for item in items:
         else:
             results.append({"agent":aid,"ok":False,"skipped":"required argument unavailable"})
             continue
-    p=run(["node","tools/agent-fabric.mjs","run",aid,*args],75)
+    agent_timeout=180 if contract=="external_effect" else 75
+    p=run(["node","tools/agent-fabric.mjs","run",aid,*args],agent_timeout)
     attempted+=1
     try:
         out=json.loads(p.stdout) if p.stdout.strip() else {}
@@ -462,6 +486,329 @@ begin
     'actionable_tasks_requeued',requeued,
     'external_effect_incidents_opened',incidents_opened,
     'executor','internal_agent_fabric'
+  );
+end
+$function$;
+
+-- reconcile_incident_dispatches
+CREATE OR REPLACE FUNCTION osa_company.reconcile_incident_dispatches(p_date date DEFAULT ((now() AT TIME ZONE 'Africa/Cairo'::text))::date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  ok_count integer:=0;
+  technical_fail_count integer:=0;
+  no_effect_count integer:=0;
+  repaired_no_effect_count integer:=0;
+  waiting_count integer:=0;
+  rerouted integer:=0;
+  rc integer:=0;
+begin
+  perform osa_company.reconcile_canonical_revenue_task(p_date);
+
+  -- Verified logical progress.
+  update osa_company.tasks t
+  set state=case
+      when osa_company.task_execution_contract(
+        t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+      )='external_wait' then 'waiting'
+      else t.state
+    end,
+    blocked_reason=osa_company.clean_dispatch_noise(t.blocked_reason),
+    evidence=(coalesce(t.evidence,'{}'::jsonb)
+      - 'dispatch_vps_task_id'
+      - 'dispatch_last_error'
+      - 'dispatch_business_blocker')
+      || jsonb_build_object(
+        'dispatch_last_vps_task_id',v.id,
+        'dispatch_last_state','succeeded',
+        'dispatch_last_completed_at',v.completed_at,
+        'dispatch_last_stdout',left(coalesce(v.stdout,''),4000),
+        'dispatch_failure_count',0
+      ),
+    updated_at=now()
+  from public.osa_vps_tasks v
+  where t.plan_date=p_date
+    and t.state not in ('succeeded','cancelled')
+    and t.evidence->>'dispatch_vps_task_id'=v.id::text
+    and v.state='succeeded'
+    and (
+      coalesce(v.stdout,'') like '%OSA_DISPATCH_LOGICAL_OK=1%'
+      or (
+        coalesce(v.stdout,'') not like '%OSA_DISPATCH_LOGICAL_OK=%'
+        and coalesce(v.stdout,'') ilike '%\"ok\": true%'
+      )
+    );
+  get diagnostics rc=row_count; ok_count:=ok_count+rc;
+
+  update osa_company.incidents i
+  set status=case
+        when i.status='resolved' then 'resolved'
+        when osa_company.task_execution_contract(
+          t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+        )='external_wait' then 'deferred'
+        else 'in_progress'
+      end,
+      last_progress_at=now(),
+      details=(details-'business_blocker')||jsonb_build_object(
+        'last_dispatch_state','succeeded',
+        'last_dispatch_completed_at',v.completed_at
+      ),
+      updated_at=now()
+  from public.osa_vps_tasks v
+  join osa_company.tasks t on t.evidence->>'dispatch_last_vps_task_id'=v.id::text
+  where i.source_type='company_task'
+    and i.source_ref=t.id::text
+    and t.plan_date=p_date
+    and t.state not in ('succeeded','cancelled')
+    and v.state='succeeded'
+    and (
+      coalesce(v.stdout,'') like '%OSA_DISPATCH_LOGICAL_OK=1%'
+      or (
+        coalesce(v.stdout,'') not like '%OSA_DISPATCH_LOGICAL_OK=%'
+        and coalesce(v.stdout,'') ilike '%\"ok\": true%'
+      )
+    );
+
+  -- Business no-effect is not a technical failure.
+  update osa_company.tasks t
+  set state=case
+      when osa_company.task_execution_contract(
+        t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+      )='external_wait' then 'waiting'
+      when osa_company.task_execution_contract(
+        t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+      )='internal_control' then 'queued'
+      when osa_company.task_execution_contract(
+        t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+      )='canonical_verify' then 'waiting'
+      else 'blocked'
+    end,
+    blocked_reason=case
+      when osa_company.task_execution_contract(
+        t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+      ) in ('external_wait','internal_control','canonical_verify')
+        then osa_company.clean_dispatch_noise(t.blocked_reason)
+      else osa_company.dispatch_business_blocker(v.stdout)
+    end,
+    evidence=(coalesce(t.evidence,'{}'::jsonb)
+      - 'dispatch_vps_task_id'
+      - 'dispatch_last_error')
+      || jsonb_build_object(
+        'dispatch_last_vps_task_id',v.id,
+        'dispatch_last_state','no_external_effect',
+        'dispatch_last_completed_at',coalesce(v.completed_at,now()),
+        'dispatch_business_blocker',osa_company.dispatch_business_blocker(v.stdout),
+        'dispatch_last_stdout',left(coalesce(v.stdout,''),5000),
+        'dispatch_failure_count',coalesce((t.evidence->>'dispatch_failure_count')::int,0)
+      ),
+    updated_at=now()
+  from public.osa_vps_tasks v
+  where t.plan_date=p_date
+    and t.state not in ('succeeded','cancelled')
+    and t.evidence->>'dispatch_vps_task_id'=v.id::text
+    and v.state='succeeded'
+    and coalesce(v.stdout,'') like '%OSA_DISPATCH_LOGICAL_OK=0%';
+  get diagnostics rc=row_count; no_effect_count:=no_effect_count+rc;
+
+  update osa_company.incidents i
+  set status=case
+        when osa_company.task_execution_contract(
+          t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+        ) in ('external_wait','canonical_verify') then 'deferred'
+        when osa_company.task_execution_contract(
+          t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+        )='internal_control' then 'in_progress'
+        else 'open'
+      end,
+      last_progress_at=now(),
+      details=(details-'last_dispatch_error')||jsonb_build_object(
+        'last_dispatch_state','no_external_effect',
+        'last_dispatch_completed_at',v.completed_at,
+        'business_blocker',osa_company.dispatch_business_blocker(v.stdout)
+      ),
+      updated_at=now()
+  from public.osa_vps_tasks v
+  join osa_company.tasks t on t.evidence->>'dispatch_last_vps_task_id'=v.id::text
+  where i.source_type='company_task'
+    and i.source_ref=t.id::text
+    and t.plan_date=p_date
+    and t.state not in ('succeeded','cancelled')
+    and v.state='succeeded'
+    and coalesce(v.stdout,'') like '%OSA_DISPATCH_LOGICAL_OK=0%';
+
+  -- True technical failures only.
+  update osa_company.tasks t
+  set state=case
+      when osa_company.task_execution_contract(
+        t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+      )='external_wait' then 'waiting'
+      when osa_company.task_execution_contract(
+        t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+      )='internal_control' then 'queued'
+      when osa_company.task_execution_contract(
+        t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+      )='canonical_verify' then 'waiting'
+      else 'blocked'
+    end,
+    blocked_reason=case
+      when osa_company.task_execution_contract(
+        t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+      ) in ('external_wait','internal_control','canonical_verify')
+        then osa_company.clean_dispatch_noise(t.blocked_reason)
+      when coalesce(t.blocked_reason,'') ilike '%Execution dispatcher failed; incident remains open for retry/escalation.%'
+        then t.blocked_reason
+      else concat_ws(
+        ' | ',
+        osa_company.clean_dispatch_noise(t.blocked_reason),
+        'Execution dispatcher failed; incident remains open for retry/escalation.'
+      )
+    end,
+    evidence=(coalesce(t.evidence,'{}'::jsonb)-'dispatch_vps_task_id')
+      || jsonb_build_object(
+        'dispatch_last_vps_task_id',v.id,
+        'dispatch_last_state','failed',
+        'dispatch_last_completed_at',coalesce(v.completed_at,now()),
+        'dispatch_last_error',coalesce(v.last_error,v.stderr),
+        'dispatch_last_stdout',left(coalesce(v.stdout,''),3000),
+        'dispatch_failure_count',coalesce((t.evidence->>'dispatch_failure_count')::int,0)+1
+      ),
+    updated_at=now()
+  from public.osa_vps_tasks v
+  where t.plan_date=p_date
+    and t.state not in ('succeeded','cancelled')
+    and t.evidence->>'dispatch_vps_task_id'=v.id::text
+    and v.state='failed';
+  get diagnostics rc=row_count; technical_fail_count:=technical_fail_count+rc;
+
+  update osa_company.incidents i
+  set status=case
+        when osa_company.task_execution_contract(
+          t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+        ) in ('external_wait','canonical_verify') then 'deferred'
+        when osa_company.task_execution_contract(
+          t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+        )='internal_control' then 'in_progress'
+        else 'open'
+      end,
+      details=details||jsonb_build_object(
+        'last_dispatch_state','failed',
+        'last_dispatch_completed_at',v.completed_at,
+        'last_dispatch_error',coalesce(v.last_error,v.stderr)
+      ),
+      updated_at=now()
+  from public.osa_vps_tasks v
+  join osa_company.tasks t on t.evidence->>'dispatch_last_vps_task_id'=v.id::text
+  where i.source_type='company_task'
+    and i.source_ref=t.id::text
+    and t.plan_date=p_date
+    and t.state not in ('succeeded','cancelled')
+    and v.state='failed';
+
+  -- Repair rows that the previous reconciler mislabeled as technical failures.
+  update osa_company.tasks t
+  set blocked_reason=case
+        when osa_company.task_execution_contract(
+          t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+        ) in ('external_wait','internal_control','canonical_verify')
+          then osa_company.clean_dispatch_noise(t.blocked_reason)
+        else osa_company.dispatch_business_blocker(v.stdout)
+      end,
+      evidence=(coalesce(t.evidence,'{}'::jsonb)
+        - 'dispatch_last_error')
+        || jsonb_build_object(
+          'dispatch_last_state','no_external_effect',
+          'dispatch_business_blocker',osa_company.dispatch_business_blocker(v.stdout),
+          'dispatch_last_completed_at',coalesce(v.completed_at,now()),
+          'dispatch_last_stdout',left(coalesce(v.stdout,''),5000),
+          'dispatch_failure_count',greatest(coalesce((t.evidence->>'dispatch_failure_count')::int,0)-1,0),
+          'dispatch_semantics_repaired_at',now()
+        ),
+      updated_at=now()
+  from public.osa_vps_tasks v
+  where t.plan_date=p_date
+    and t.state not in ('succeeded','cancelled')
+    and t.evidence->>'dispatch_last_vps_task_id'=v.id::text
+    and t.evidence->>'dispatch_last_state'='failed'
+    and v.state='succeeded'
+    and coalesce(v.stdout,'') like '%OSA_DISPATCH_LOGICAL_OK=0%';
+  get diagnostics rc=row_count; repaired_no_effect_count:=repaired_no_effect_count+rc;
+
+  update osa_company.incidents i
+  set status=case
+        when osa_company.task_execution_contract(
+          t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+        ) in ('external_wait','canonical_verify') then 'deferred'
+        else 'open'
+      end,
+      last_progress_at=now(),
+      details=(details-'last_dispatch_error')||jsonb_build_object(
+        'last_dispatch_state','no_external_effect',
+        'business_blocker',osa_company.dispatch_business_blocker(v.stdout),
+        'dispatch_semantics_repaired_at',now()
+      ),
+      updated_at=now()
+  from osa_company.tasks t
+  join public.osa_vps_tasks v
+    on t.evidence->>'dispatch_last_vps_task_id'=v.id::text
+  where i.source_type='company_task'
+    and i.source_ref=t.id::text
+    and t.plan_date=p_date
+    and t.evidence->>'dispatch_last_state'='no_external_effect'
+    and v.state='succeeded'
+    and coalesce(v.stdout,'') like '%OSA_DISPATCH_LOGICAL_OK=0%';
+
+  select count(*) into waiting_count
+  from osa_company.tasks t
+  where t.plan_date=p_date
+    and t.state='waiting'
+    and osa_company.task_execution_contract(
+      t.task_key,t.title,t.objective,t.state,t.evidence,t.blocked_reason
+    ) in ('external_wait','canonical_verify');
+
+  with candidates as (
+    select
+      v.id as task_id,v.agent_id,
+      (
+        select a2.id
+        from public.osa_vps_agents a2
+        where a2.id<>v.agent_id
+          and a2.status='online'
+          and a2.last_seen>now()-interval '5 minutes'
+          and coalesce(a2.metadata->'capabilities','[]'::jsonb) ? 'inspect'
+          and coalesce((a2.metadata->>'execution_quarantined')::boolean,false)=false
+          and not exists(
+            select 1 from public.osa_vps_tasks q
+            where q.agent_id=a2.id and q.state in ('queued','running')
+          )
+        order by case when a2.metadata->>'role'='build' then 1 else 2 end,a2.last_seen desc
+        limit 1
+      ) as alt_id
+    from public.osa_vps_tasks v
+    where v.state='queued'
+      and v.requested_by='osa_company.execution_dispatcher'
+      and v.requested_at<now()-interval '5 minutes'
+      and coalesce((v.metadata->>'reroute_count')::int,0)<2
+  )
+  update public.osa_vps_tasks v
+  set agent_id=c.alt_id,
+      metadata=coalesce(v.metadata,'{}'::jsonb)||jsonb_build_object(
+        'rerouted_from_agent_id',v.agent_id,
+        'rerouted_at',now(),
+        'reroute_count',coalesce((v.metadata->>'reroute_count')::int,0)+1
+      )
+  from candidates c
+  where v.id=c.task_id and c.alt_id is not null;
+  get diagnostics rc=row_count; rerouted:=rerouted+rc;
+
+  return jsonb_build_object(
+    'dispatch_succeeded_progress',ok_count,
+    'dispatch_no_external_effect',no_effect_count,
+    'dispatch_semantics_repaired',repaired_no_effect_count,
+    'dispatch_technical_failed',technical_fail_count,
+    'non_actionable_waits',waiting_count,
+    'queued_rerouted',rerouted
   );
 end
 $function$;
