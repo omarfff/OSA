@@ -49,7 +49,7 @@ function numberOrZero(value) {
 }
 
 const ACCOUNT_OR_EXTERNAL_WRITE = /(?:\b(?:login|log in|sign[ -]?up|account creation|kyc|identity verification|email|contact|message|dm|purchase|buy|pay|stake|deposit|withdraw|deploy|shell|terminal)\b|\bpublish\b|\bpost\s+(?:to|on)\b|\b(?:medium|dev\.to|bluesky|twitter|x\.com)\b|\bupload\s+(?:to|on)\b|\bpull request\b|\bcreate\s+(?:an?\s+)?account\b)/i;
-const UNSUPPORTED_BINARY = /(?:\b(?:create|generate|edit|produce)\b.{0,40}\b(?:image|screenshot|video|audio|spreadsheet|presentation)\b|\b(?:image|screenshot|video|audio)\s+(?:required|deliverable)\b)/i;
+const UNSUPPORTED_BINARY = /(?:\b(?:create|generate|edit|produce|design)\b.{0,80}\b(?:image|sticker|artwork|logo|video|audio|spreadsheet|presentation)\b|\b(?:png|svg|psd|ai|jpg|jpeg|webp|mp4|mov|wav|mp3)\b|\beditable\s+(?:source|file)\b|\bprint[- ]ready\b|\bpreview\s+image\b|\b(?:image|screenshot|video|audio)\s+(?:required|deliverable)\b)/i;
 const PUBLIC_RESEARCH = /(?:https?:\/\/|\b(?:website|web page|public source|documentation|docs|api|endpoint|fetch|scrap(?:e|ing)|browse|search (?:the )?web|internet research|current|latest|today|real[- ]?time|dataset|repository|github|blockchain explorer|bscscan|etherscan|solscan)\b)/i;
 const EXPLICIT_PUBLIC_URL = /https?:\/\/[^\s<>"')\]]+/i;
 const SELF_CONTAINED_WORK = /\b(?:write|draft|rewrite|summari[sz]e|summary|explain|describe|brainstorm|propose|outline|compare|critique|review|classify|categorize|tag|name|slogan|copy|caption|story|poem|edit|polish|translate|answer|reason|analy[sz]e|research|synthesi[sz]e|report)\b/i;
