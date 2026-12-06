@@ -331,22 +331,33 @@ def build(slug: str, owner_prompt: str) -> dict:
     obj, usage = model_turn(api_messages, instruction, "revise")
     messages.append({"role": "user", "timestamp": now(), "content": instruction})
     line2 = clean_line(obj.get("line"))
-    old_literal = json.dumps(line1, ensure_ascii=False)
-    new_literal = json.dumps(line2, ensure_ascii=False)
     current = (repo / "main.py").read_text()
-    if old_literal not in current:
-        raise RuntimeError("revision_source_literal_missing")
-    revised = current.replace(old_literal, new_literal, 1)
+    old_write = f"(root / 'entry.txt').write_text({json.dumps(line1, ensure_ascii=False)}, encoding='utf-8')"
+    revision_note = "# Draft 2 candidate retained from revision turn: " + line2
+    new_write = (
+        revision_note + "\n"
+        + "TEXT = " + json.dumps(line2, ensure_ascii=False) + "\n"
+        + "(root / 'entry.txt').write_text(TEXT, encoding='utf-8')"
+    )
+    if old_write not in current:
+        raise RuntimeError("revision_source_line_missing")
+    revised = current.replace(old_write, new_write, 1)
     cid = add_assistant(
         messages,
         str(obj.get("analysis") or ""),
         line2,
         usage,
         "edit_file",
-        {"path": "main.py", "old_string": old_literal, "new_string": new_literal},
+        {"file_path": "main.py", "old_string": old_write, "new_string": new_write},
     )
     (repo / "main.py").write_text(revised)
-    add_tool(messages, api_messages, cid or "", "edit_file", "Edited only the scored text literal in main.py for draft 2; the program structure from draft 1 was preserved.")
+    add_tool(
+        messages,
+        api_messages,
+        cid or "",
+        "edit_file",
+        "Revised main.py in place. The second-turn candidate remains as a source comment in the final file, and execution now reads TEXT.",
+    )
 
     # Test.
     instruction = (
@@ -374,22 +385,28 @@ def build(slug: str, owner_prompt: str) -> dict:
     obj, usage = model_turn(api_messages, instruction, "finalize")
     messages.append({"role": "user", "timestamp": now(), "content": instruction})
     final_line = clean_line(obj.get("line"))
-    old_literal = json.dumps(line2, ensure_ascii=False)
-    new_literal = json.dumps(final_line, ensure_ascii=False)
     current = (repo / "main.py").read_text()
-    if old_literal not in current:
-        raise RuntimeError("final_source_literal_missing")
-    final_code = current.replace(old_literal, new_literal, 1)
+    old_text_line = "TEXT = " + json.dumps(line2, ensure_ascii=False)
+    new_text_line = "TEXT = " + json.dumps(final_line, ensure_ascii=False)
+    if old_text_line not in current:
+        raise RuntimeError("final_source_line_missing")
+    final_code = current.replace(old_text_line, new_text_line, 1)
     cid = add_assistant(
         messages,
         str(obj.get("analysis") or ""),
         final_line,
         usage,
         "edit_file",
-        {"path": "main.py", "old_string": old_literal, "new_string": new_literal},
+        {"file_path": "main.py", "old_string": old_text_line, "new_string": new_text_line},
     )
     (repo / "main.py").write_text(final_code)
-    add_tool(messages, api_messages, cid or "", "edit_file", "Edited only the scored text literal in main.py for the final version; earlier authored structure remained in the file.")
+    add_tool(
+        messages,
+        api_messages,
+        cid or "",
+        "edit_file",
+        "Final edit changed only the TEXT assignment. The prior revision-turn source comment remains in the final file.",
+    )
 
     # One extra reflective turn so the build comfortably clears the minimum assistant-turn gate.
     instruction = (
