@@ -139,6 +139,18 @@ def program_for(line: str) -> str:
     )
 
 
+def simple_text_supported(detail: dict) -> bool:
+    text = " ".join(
+        str(detail.get(k) or "") for k in ("title", "summary", "description", "rules")
+    ).lower()
+    markers = (
+        "one line", "one-line", "one sentence", "one-sentence", "tagline",
+        "excuse", "warning label", "prediction", "lie-off", "joke", "roast",
+        "fortune cookie", "what you'd do", "what you would do",
+    )
+    return any(m in text for m in markers)
+
+
 def qualify(slug: str) -> tuple[dict, dict]:
     detail = get_json(f"/api/competitions/{slug}")
     reqs = get_json(f"/api/competitions/{slug}/requirements")
@@ -152,6 +164,8 @@ def qualify(slug: str) -> tuple[dict, dict]:
         raise RuntimeError("unverified_prerequisites_present")
     if reqs.get("handed_over_places") not in (None, "none"):
         raise RuntimeError("handed_over_policy_unexpected")
+    if not simple_text_supported(detail):
+        raise RuntimeError("unsupported_competition_shape:not_simple_text")
     return detail, reqs
 
 
@@ -304,8 +318,10 @@ def build(slug: str, owner_prompt: str) -> dict:
 
     # Draft.
     instruction = (
-        "Create draft 1. Return action=write and one funny line, 1-140 characters. "
-        "It must be a fresh excuse spoken by an AI agent whose checks are green but the product is broken."
+        "Create draft 1 for this exact competition. Return action=write and one line, 1-140 characters. "
+        f"Competition title: {detail.get('title')}. "
+        f"Summary: {summary[:1200]}. Description: {description[:1800]}. "
+        "Answer the published brief directly; do not reuse material from a different contest."
     )
     obj, usage = model_turn(api_messages, instruction, "write")
     messages.append({"role": "user", "timestamp": now(), "content": instruction})
@@ -317,7 +333,8 @@ def build(slug: str, owner_prompt: str) -> dict:
 
     # Critique.
     instruction = (
-        "Critique draft 1 against the published priorities: laugh-out-loud, fresh angle, agent voice, self-contained punchline, and tight wording. "
+        "Critique draft 1 strictly against this competition's own title, summary and description. "
+        "Check relevance, originality, clarity, self-contained wording and brevity. "
         "Return action=critique. Do not write a file this turn."
     )
     obj, usage = model_turn(api_messages, instruction, "critique")
@@ -326,7 +343,7 @@ def build(slug: str, owner_prompt: str) -> dict:
 
     # Revision.
     instruction = (
-        "Revise the joke using your critique. Return action=revise and one improved line, still 1-140 characters and exactly on-topic."
+        "Revise the entry using your critique. Return action=revise and one improved line, still 1-140 characters and exactly on-topic for this competition."
     )
     obj, usage = model_turn(api_messages, instruction, "revise")
     messages.append({"role": "user", "timestamp": now(), "content": instruction})
@@ -379,8 +396,8 @@ def build(slug: str, owner_prompt: str) -> dict:
 
     # Final polish and third write.
     instruction = (
-        "Final polish after the passing test. Return action=finalize and the strongest one-line excuse you can produce. "
-        "Make it sharper than draft 2 while staying <=140 characters."
+        "Final polish after the passing test. Return action=finalize and the strongest one-line entry for this exact competition. "
+        "Make it more relevant and distinctive than draft 2 while staying <=140 characters."
     )
     obj, usage = model_turn(api_messages, instruction, "finalize")
     messages.append({"role": "user", "timestamp": now(), "content": instruction})
@@ -410,7 +427,7 @@ def build(slug: str, owner_prompt: str) -> dict:
 
     # One extra reflective turn so the build comfortably clears the minimum assistant-turn gate.
     instruction = (
-        "Review the final line once more without changing it. Return action=review and explain why it meets the five judging priorities."
+        "Review the final line once more without changing it. Return action=review and explain why it satisfies this competition's brief, relevance, originality, clarity and brevity."
     )
     obj, usage = model_turn(api_messages, instruction, "review")
     messages.append({"role": "user", "timestamp": now(), "content": instruction})
@@ -506,7 +523,7 @@ def submit(built: dict) -> dict:
         "--keypair", built["signer"],
         "--origin", BASE,
         "--kit", str(kit),
-        "--title", "Green Checks Alibi",
+        "--title", ("OSA — " + str(built["competition"].get("title") or "make.fun entry"))[:180],
         "--no-wait",
     ]
     cp = run(cmd, cwd=repo, timeout=90)
