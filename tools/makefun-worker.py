@@ -25,7 +25,8 @@ import urllib.request
 
 BASE = "https://make.fun"
 MODEL = os.getenv("OSA_MAKEFUN_MODEL", "llama3.2:1b")
-OLLAMA = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")\nPROVIDER = os.getenv("OSA_MAKEFUN_PROVIDER", "ollama")
+OLLAMA = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
+PROVIDER = os.getenv("OSA_MAKEFUN_PROVIDER", "ollama")
 ROOT = Path(os.getenv("OSA_MAKEFUN_WORKSPACE", "/opt/osa/workspace/revenue/makefun"))
 
 
