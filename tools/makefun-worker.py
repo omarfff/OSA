@@ -409,7 +409,9 @@ def build(slug: str, owner_prompt: str) -> dict:
         "--mcp", "none",
         "--effort", "default",
         "--prompt-file", str(prompt_file),
-        "--prompt-origin", "typed",
+        "--prompt-origin", "handed-off",
+        "--prompt-via", "ChatGPT/OSA dispatcher carrying the owner's exact current instruction",
+        "--gap", "partial-export=The upstream ChatGPT session cannot be exported by this local worker; the exact owner prompt is included verbatim.",
     ]
     dry = run(bundle_base + ["--dry-run"], cwd=repo, timeout=90)
     run(bundle_base, cwd=repo, timeout=90)
