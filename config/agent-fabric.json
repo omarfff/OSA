@@ -86,7 +86,7 @@
         "python3",
         "tools/makefun-worker.py"
       ],
-      "args": "required",
+      "args": "passthrough",
       "access": "write",
       "revenue_impact": "direct",
       "enabled": true
