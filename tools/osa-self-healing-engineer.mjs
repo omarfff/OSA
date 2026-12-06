@@ -99,6 +99,11 @@ async function agentToolEvidence(cwd,payload) {
 async function repoEvidence(cwd,payload) {
   const parts=[];
   const files = new Set();
+  if (String(payload.failure_class||'')==='NO_EXTERNAL_EFFECT' || /^revenue\./.test(String(payload.task_key||''))) {
+    files.add('tools/agent-fabric.mjs');
+    files.add('config/agent-fabric.json');
+    files.add('tools/taskmarket-worker.mjs');
+  }
   const stack = [payload.last_error,payload.stderr,payload.stdout,payload.summary].filter(Boolean).join('\n');
   for (const m of stack.matchAll(/(?:^|\s)((?:tools|ops|src|config|scripts|test|tests)\/[A-Za-z0-9_./-]+\.(?:mjs|js|py|sh|json))/g)) {
     files.add(m[1]);
@@ -256,7 +261,10 @@ async function main() {
     let answer=await askLocalCoder(prompt);
     let proposal=extractJson(answer);
     let modelUsed=MODEL;
-    if (!proposal) {
+    const localHasDiff=Boolean(String(proposal?.unified_diff||'').trim());
+    const localConfidence=Number(proposal?.confidence||0);
+    const shouldEscalate=!proposal || !localHasDiff || localConfidence<0.60;
+    if (shouldEscalate) {
       const helper=await run('bash',['ops/ai-router-with-brain-env.sh','ask',prompt],{
         cwd:tmp,
         timeout:90000,
@@ -264,12 +272,19 @@ async function main() {
         env:{
           OSA_AI_PROVIDER_ORDER_OVERRIDE:'gemini,ollama',
           OSA_AI_PROVIDER_TIMEOUT_MS:'25000',
-          OSA_AI_MAX_OUTPUT_TOKENS_OVERRIDE:'700'
+          OSA_AI_MAX_OUTPUT_TOKENS_OVERRIDE:'900'
         }
       });
-      answer=helper.stdout;
-      proposal=extractJson(answer);
-      modelUsed='ai-router-fallback';
+      const routed=extractJson(helper.stdout);
+      const routedHasDiff=Boolean(String(routed?.unified_diff||'').trim());
+      if (routed && (!proposal || routedHasDiff || !localHasDiff)) {
+        answer=helper.stdout;
+        proposal=routed;
+        modelUsed='ai-router-fallback';
+      }
+      result.escalated_from_local=true;
+      result.local_confidence=localConfidence;
+      result.local_had_diff=localHasDiff;
     }
     result.model=modelUsed;
     if (!proposal) throw new Error('coder_and_router_output_not_json');
