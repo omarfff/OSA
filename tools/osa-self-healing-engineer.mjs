@@ -275,12 +275,13 @@ async function main() {
           OSA_AI_MAX_OUTPUT_TOKENS_OVERRIDE:'900'
         }
       });
-      const routed=extractJson(helper.stdout);
+      const routerEnvelope=extractJson(helper.stdout);
+      const routed=extractJson(routerEnvelope?.text || helper.stdout);
       const routedHasDiff=Boolean(String(routed?.unified_diff||'').trim());
       if (routed && (!proposal || routedHasDiff || !localHasDiff)) {
-        answer=helper.stdout;
+        answer=String(routerEnvelope?.text || helper.stdout);
         proposal=routed;
-        modelUsed='ai-router-fallback';
+        modelUsed=String(routerEnvelope?.model || routerEnvelope?.provider || 'ai-router-fallback');
       }
       result.escalated_from_local=true;
       result.local_confidence=localConfidence;
