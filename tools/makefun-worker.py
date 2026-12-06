@@ -79,14 +79,18 @@ def signer_file() -> Path:
 
 def model_turn(api_messages: list[dict], instruction: str, action: str) -> tuple[dict, dict]:
     api_messages.append({"role": "user", "content": instruction})
+    needs_line = action in {"write", "revise", "finalize"}
     schema = {
         "type": "object",
         "properties": {
             "analysis": {"type": "string"},
             "action": {"type": "string", "enum": [action]},
-            "line": {"type": "string"},
+            "line": (
+                {"type": "string", "minLength": 1, "maxLength": 140}
+                if needs_line else {"type": "string", "maxLength": 140}
+            ),
         },
-        "required": ["analysis", "action"],
+        "required": ["analysis", "action"] + (["line"] if needs_line else []),
     }
     payload = {
         "model": MODEL,
