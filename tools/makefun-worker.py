@@ -269,7 +269,11 @@ def build(slug: str, owner_prompt: str) -> dict:
         },
         {
             "name": "write_file",
-            "description": "Write the model-authored deterministic main.py entry.",
+            "description": "Create the model-authored deterministic main.py entry.",
+        },
+        {
+            "name": "edit_file",
+            "description": "Revise an existing model-authored string in main.py while preserving the rest of the file from earlier build turns.",
         },
         {
             "name": "run_entry",
@@ -327,10 +331,22 @@ def build(slug: str, owner_prompt: str) -> dict:
     obj, usage = model_turn(api_messages, instruction, "revise")
     messages.append({"role": "user", "timestamp": now(), "content": instruction})
     line2 = clean_line(obj.get("line"))
-    code2 = program_for(line2)
-    cid = add_assistant(messages, str(obj.get("analysis") or ""), line2, usage, "write_file", {"path": "main.py", "content": code2})
-    (repo / "main.py").write_text(code2)
-    add_tool(messages, api_messages, cid or "", "write_file", "Revised main.py with draft 2.")
+    old_literal = json.dumps(line1, ensure_ascii=False)
+    new_literal = json.dumps(line2, ensure_ascii=False)
+    current = (repo / "main.py").read_text()
+    if old_literal not in current:
+        raise RuntimeError("revision_source_literal_missing")
+    revised = current.replace(old_literal, new_literal, 1)
+    cid = add_assistant(
+        messages,
+        str(obj.get("analysis") or ""),
+        line2,
+        usage,
+        "edit_file",
+        {"path": "main.py", "old_string": old_literal, "new_string": new_literal},
+    )
+    (repo / "main.py").write_text(revised)
+    add_tool(messages, api_messages, cid or "", "edit_file", "Edited only the scored text literal in main.py for draft 2; the program structure from draft 1 was preserved.")
 
     # Test.
     instruction = (
@@ -358,10 +374,22 @@ def build(slug: str, owner_prompt: str) -> dict:
     obj, usage = model_turn(api_messages, instruction, "finalize")
     messages.append({"role": "user", "timestamp": now(), "content": instruction})
     final_line = clean_line(obj.get("line"))
-    final_code = program_for(final_line)
-    cid = add_assistant(messages, str(obj.get("analysis") or ""), final_line, usage, "write_file", {"path": "main.py", "content": final_code})
+    old_literal = json.dumps(line2, ensure_ascii=False)
+    new_literal = json.dumps(final_line, ensure_ascii=False)
+    current = (repo / "main.py").read_text()
+    if old_literal not in current:
+        raise RuntimeError("final_source_literal_missing")
+    final_code = current.replace(old_literal, new_literal, 1)
+    cid = add_assistant(
+        messages,
+        str(obj.get("analysis") or ""),
+        final_line,
+        usage,
+        "edit_file",
+        {"path": "main.py", "old_string": old_literal, "new_string": new_literal},
+    )
     (repo / "main.py").write_text(final_code)
-    add_tool(messages, api_messages, cid or "", "write_file", "Wrote final main.py.")
+    add_tool(messages, api_messages, cid or "", "edit_file", "Edited only the scored text literal in main.py for the final version; earlier authored structure remained in the file.")
 
     # One extra reflective turn so the build comfortably clears the minimum assistant-turn gate.
     instruction = (
@@ -429,7 +457,7 @@ def build(slug: str, owner_prompt: str) -> dict:
         "final_text": final_line,
         "assistant_turns": sum(1 for m in messages if m.get("role") == "assistant"),
         "write_calls": sum(
-            any(tc.get("function", {}).get("name") == "write_file" for tc in m.get("tool_calls", []))
+            any(tc.get("function", {}).get("name") in {"write_file", "edit_file"} for tc in m.get("tool_calls", []))
             for m in messages
             if m.get("role") == "assistant"
         ),
