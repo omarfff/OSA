@@ -1281,7 +1281,12 @@ def configure_logging() -> None:
 
 
 def main() -> int:
-    load_dotenv("/etc/osa-bounty-hunter.env", override=True)
+    # systemd EnvironmentFile is loaded by PID 1 before privileges are dropped.
+    # Only parse the file directly when this process can actually read it; otherwise
+    # preserve the already-inherited environment instead of failing service startup.
+    system_env = "/etc/osa-bounty-hunter.env"
+    if os.access(system_env, os.R_OK):
+        load_dotenv(system_env, override=True)
     load_dotenv(override=False)
     configure_logging()
     settings = Settings()
