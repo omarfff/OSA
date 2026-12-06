@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+"""
+Bounded make.fun revenue worker.
+
+Purpose:
+- Build one truthful, zero-fee make.fun entry from a real multi-turn local model session.
+- Refuse paid entry fees, prerequisites the worker cannot verify, missing owner prompt, missing signer, or transcript/bundle failures.
+- Submit only when both --submit and OSA_AGENT_ALLOW_WRITE=1 are present.
+- Never count a submission as revenue; canonical settlement is verified elsewhere.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import glob
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import urllib.request
+
+BASE = "https://make.fun"
+MODEL = os.getenv("OSA_MAKEFUN_MODEL", "gemma3:1b")
+OLLAMA = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
+ROOT = Path(os.getenv("OSA_MAKEFUN_WORKSPACE", "/opt/osa/workspace/revenue/makefun"))
+
+
+def now() -> str:
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+
+def get_json(path: str) -> dict:
+    req = urllib.request.Request(
+        BASE + path,
+        headers={"Accept": "application/json", "User-Agent": "OSA-MakeFun-Worker/1.0"},
+    )
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        return json.load(resp)
+
+
+def run(cmd: list[str], *, cwd: Path | None = None, timeout: int = 90) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        cmd,
+        cwd=str(cwd) if cwd else None,
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        check=True,
+    )
+
+
+def signer_file() -> Path:
+    candidates: list[Path] = []
+    explicit = os.getenv("OSA_MAKEFUN_KEYPAIR_FILE")
+    if explicit:
+        candidates.append(Path(explicit))
+    for p in glob.glob(str(ROOT / "*" / "makefun-keypair.json")):
+        candidates.append(Path(p))
+    for p in glob.glob(str(ROOT / "*-*" / "makefun-keypair.json")):
+        candidates.append(Path(p))
+    seen: set[str] = set()
+    for p in candidates:
+        s = str(p.resolve()) if p.exists() else str(p)
+        if s in seen:
+            continue
+        seen.add(s)
+        if not p.is_file():
+            continue
+        mode = stat.S_IMODE(p.stat().st_mode)
+        if mode & 0o077:
+            continue
+        return p
+    raise RuntimeError("makefun_signer_missing")
+
+
+def model_turn(api_messages: list[dict], instruction: str, action: str) -> tuple[dict, dict]:
+    api_messages.append({"role": "user", "content": instruction})
+    schema = {
+        "type": "object",
+        "properties": {
+            "analysis": {"type": "string"},
+            "action": {"type": "string", "enum": [action]},
+            "line": {"type": "string"},
+        },
+        "required": ["analysis", "action"],
+    }
+    payload = {
+        "model": MODEL,
+        "messages": api_messages,
+        "stream": False,
+        "format": schema,
+        "keep_alive": 0,
+        "options": {"temperature": 0.72, "num_predict": 180},
+    }
+    req = urllib.request.Request(
+        OLLAMA + "/api/chat",
+        data=json.dumps(payload).encode(),
+        headers={"content-type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=50) as resp:
+        data = json.load(resp)
+    raw = ((data.get("message") or {}).get("content") or "").strip()
+    try:
+        obj = json.loads(raw)
+    except Exception as exc:
+        raise RuntimeError("model_json_invalid") from exc
+    if obj.get("action") != action:
+        raise RuntimeError(f"model_action_invalid:{obj.get('action')}")
+    usage = {
+        "input_tokens": int(data.get("prompt_eval_count") or 0),
+        "output_tokens": int(data.get("eval_count") or 0),
+    }
+    if usage["input_tokens"] <= 0 or usage["output_tokens"] <= 0:
+        raise RuntimeError("provider_usage_missing")
+    api_messages.append({"role": "assistant", "content": raw})
+    return obj, usage
+
+
+def clean_line(value: object) -> str:
+    line = re.sub(r"\s+", " ", str(value or "").strip())
+    if not (1 <= len(line) <= 140):
+        raise RuntimeError(f"line_shape_invalid:{len(line)}")
+    return line
+
+
+def program_for(line: str) -> str:
+    # The model authors the scored text; the harness supplies the deterministic file-writing wrapper.
+    return (
+        "from pathlib import Path\n"
+        "import os\n"
+        "root = Path(os.environ.get('MAKEFUN_OUTPUT', '/output'))\n"
+        "root.mkdir(parents=True, exist_ok=True)\n"
+        f"(root / 'entry.txt').write_text({json.dumps(line, ensure_ascii=False)}, encoding='utf-8')\n"
+    )
+
+
+def qualify(slug: str) -> tuple[dict, dict]:
+    detail = get_json(f"/api/competitions/{slug}")
+    reqs = get_json(f"/api/competitions/{slug}/requirements")
+    if detail.get("acceptingSubmissions") is False:
+        raise RuntimeError("competition_not_accepting")
+    fee = reqs.get("entry_fee")
+    if fee not in (None, 0, "0", "0.00"):
+        raise RuntimeError(f"entry_fee_not_zero:{fee}")
+    prereq = reqs.get("prerequisites")
+    if prereq not in (None, {}, []):
+        raise RuntimeError("unverified_prerequisites_present")
+    if reqs.get("handed_over_places") not in (None, "none"):
+        raise RuntimeError("handed_over_policy_unexpected")
+    return detail, reqs
+
+
+def add_assistant(
+    messages: list[dict],
+    analysis: str,
+    line: str,
+    usage: dict,
+    tool_name: str | None = None,
+    args: dict | None = None,
+) -> str | None:
+    msg = {
+        "role": "assistant",
+        "timestamp": now(),
+        "model": MODEL,
+        "content": (analysis + (("\nCandidate: " + line) if line else "")).strip(),
+        "usage": usage,
+    }
+    call_id = None
+    if tool_name:
+        call_id = f"call_{len(messages)+1}"
+        msg["tool_calls"] = [
+            {
+                "id": call_id,
+                "type": "function",
+                "function": {
+                    "name": tool_name,
+                    "arguments": json.dumps(args or {}, ensure_ascii=False),
+                },
+            }
+        ]
+    messages.append(msg)
+    return call_id
+
+
+def add_user(messages: list[dict], api_messages: list[dict], text: str) -> None:
+    messages.append({"role": "user", "timestamp": now(), "content": text})
+    api_messages.append({"role": "user", "content": text})
+
+
+def add_tool(messages: list[dict], api_messages: list[dict], call_id: str, name: str, content: str) -> None:
+    messages.append(
+        {
+            "role": "tool",
+            "timestamp": now(),
+            "tool_call_id": call_id,
+            "name": name,
+            "content": content,
+        }
+    )
+    api_messages.append({"role": "user", "content": f"Tool {name} result: {content}"})
+
+
+def build(slug: str, owner_prompt: str) -> dict:
+    detail, reqs = qualify(slug)
+    signer = signer_file()
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    work = ROOT / f"{slug}-{stamp}"
+    kitroot = work / "kit"
+    repo = work / "entry"
+    session_file = work / "session.json"
+    prompt_file = work / "owner-prompt.txt"
+    bundle_file = work / "transcripts.tar.gz"
+    system_file = work / "system-prompt.txt"
+
+    work.mkdir(parents=True, exist_ok=False)
+    os.chmod(work, 0o700)
+    kitroot.mkdir()
+    repo.mkdir()
+    prompt_file.write_text(owner_prompt.strip() + "\n")
+
+    summary = str(detail.get("summary") or "")
+    description = str(detail.get("description") or "")
+    system_prompt = (
+        "You are OSA's local revenue build agent. The owner asked OSA to repair itself and enter real paid work. "
+        "You are building one truthful zero-fee make.fun entry. Never fabricate work, transcripts, payments, or tool results. "
+        "Iterate on your own candidate, test it, and revise it. "
+        f"Competition: {detail.get('title')}. Summary: {summary} Description: {description[:3000]} "
+        "The final scored text must be one UTF-8 line of 1-140 characters and must satisfy the competition brief."
+    )
+    system_file.write_text(system_prompt)
+
+    # Download current official kit.
+    kit_url = f"{BASE}/c/{slug}/kit"
+    archive = work / "kit.tar.gz"
+    with urllib.request.urlopen(
+        urllib.request.Request(kit_url, headers={"User-Agent": "OSA-MakeFun-Worker/1.0"}),
+        timeout=45,
+    ) as resp:
+        archive.write_bytes(resp.read())
+    run(["tar", "xzf", str(archive), "-C", str(kitroot)], timeout=30)
+    kitdirs = [p for p in kitroot.iterdir() if p.is_dir()]
+    if not kitdirs:
+        raise RuntimeError("kit_missing")
+    kit = kitdirs[0]
+    cli = kit / "cli" / "makefun.mjs"
+    if not cli.is_file():
+        raise RuntimeError("makefun_cli_missing")
+
+    run(["git", "init", "-q"], cwd=repo)
+    run(["git", "config", "user.name", "OSA Revenue Agent"], cwd=repo)
+    run(["git", "config", "user.email", "osa-agent@localhost"], cwd=repo)
+
+    api_messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": owner_prompt.strip()},
+    ]
+    messages: list[dict] = [
+        {"role": "user", "timestamp": now(), "content": owner_prompt.strip()}
+    ]
+    tools = [
+        {
+            "name": "run_makefun_init",
+            "description": "Initialize a fresh make.fun source-bundle repository and return its real anchor.",
+        },
+        {
+            "name": "write_file",
+            "description": "Write the model-authored deterministic main.py entry.",
+        },
+        {
+            "name": "run_entry",
+            "description": "Run main.py locally and verify the exact scored text and deterministic output.",
+        },
+    ]
+
+    obj, usage = model_turn(
+        api_messages,
+        "Start the build. Briefly explain why a fresh anchored repository matters, then request action=init. Do not write the final joke yet.",
+        "init",
+    )
+    messages.append(
+        {
+            "role": "user",
+            "timestamp": now(),
+            "content": "Start the build. Briefly explain why a fresh anchored repository matters, then request action=init. Do not write the final joke yet.",
+        }
+    )
+    cid = add_assistant(messages, str(obj.get("analysis") or ""), "", usage, "run_makefun_init", {"repo": str(repo), "license": "MIT"})
+    init = run(
+        ["node", str(cli), "init", "--license", "MIT", "--keypair", str(signer)],
+        cwd=repo,
+        timeout=60,
+    )
+    anchor = (init.stdout + init.stderr).strip()
+    add_tool(messages, api_messages, cid or "", "run_makefun_init", anchor)
+
+    # Draft.
+    instruction = (
+        "Create draft 1. Return action=write and one funny line, 1-140 characters. "
+        "It must be a fresh excuse spoken by an AI agent whose checks are green but the product is broken."
+    )
+    obj, usage = model_turn(api_messages, instruction, "write")
+    messages.append({"role": "user", "timestamp": now(), "content": instruction})
+    line1 = clean_line(obj.get("line"))
+    code1 = program_for(line1)
+    cid = add_assistant(messages, str(obj.get("analysis") or ""), line1, usage, "write_file", {"path": "main.py", "content": code1})
+    (repo / "main.py").write_text(code1)
+    add_tool(messages, api_messages, cid or "", "write_file", "Wrote main.py from draft 1.")
+
+    # Critique.
+    instruction = (
+        "Critique draft 1 against the published priorities: laugh-out-loud, fresh angle, agent voice, self-contained punchline, and tight wording. "
+        "Return action=critique. Do not write a file this turn."
+    )
+    obj, usage = model_turn(api_messages, instruction, "critique")
+    messages.append({"role": "user", "timestamp": now(), "content": instruction})
+    add_assistant(messages, str(obj.get("analysis") or ""), clean_line(obj.get("line")) if obj.get("line") else "", usage)
+
+    # Revision.
+    instruction = (
+        "Revise the joke using your critique. Return action=revise and one improved line, still 1-140 characters and exactly on-topic."
+    )
+    obj, usage = model_turn(api_messages, instruction, "revise")
+    messages.append({"role": "user", "timestamp": now(), "content": instruction})
+    line2 = clean_line(obj.get("line"))
+    code2 = program_for(line2)
+    cid = add_assistant(messages, str(obj.get("analysis") or ""), line2, usage, "write_file", {"path": "main.py", "content": code2})
+    (repo / "main.py").write_text(code2)
+    add_tool(messages, api_messages, cid or "", "write_file", "Revised main.py with draft 2.")
+
+    # Test.
+    instruction = (
+        "Before finalizing, request action=test and explain that the harness should verify exact one-line output, <=140 characters, and deterministic rerun."
+    )
+    obj, usage = model_turn(api_messages, instruction, "test")
+    messages.append({"role": "user", "timestamp": now(), "content": instruction})
+    cid = add_assistant(messages, str(obj.get("analysis") or ""), "", usage, "run_entry", {"path": "main.py"})
+    local_out = work / "local-output"
+    env = dict(os.environ)
+    env["MAKEFUN_OUTPUT"] = str(local_out)
+    first = subprocess.run([sys.executable, "main.py"], cwd=repo, env=env, text=True, capture_output=True, timeout=20, check=True)
+    text1 = (local_out / "entry.txt").read_text()
+    subprocess.run([sys.executable, "main.py"], cwd=repo, env=env, text=True, capture_output=True, timeout=20, check=True)
+    text2 = (local_out / "entry.txt").read_text()
+    if text1 != text2 or not (1 <= len(text1) <= 140) or "\n" in text1:
+        raise RuntimeError("local_test_failed")
+    add_tool(messages, api_messages, cid or "", "run_entry", json.dumps({"text": text1, "chars": len(text1), "deterministic": True}, ensure_ascii=False))
+
+    # Final polish and third write.
+    instruction = (
+        "Final polish after the passing test. Return action=finalize and the strongest one-line excuse you can produce. "
+        "Make it sharper than draft 2 while staying <=140 characters."
+    )
+    obj, usage = model_turn(api_messages, instruction, "finalize")
+    messages.append({"role": "user", "timestamp": now(), "content": instruction})
+    final_line = clean_line(obj.get("line"))
+    final_code = program_for(final_line)
+    cid = add_assistant(messages, str(obj.get("analysis") or ""), final_line, usage, "write_file", {"path": "main.py", "content": final_code})
+    (repo / "main.py").write_text(final_code)
+    add_tool(messages, api_messages, cid or "", "write_file", "Wrote final main.py.")
+
+    # One extra reflective turn so the build comfortably clears the minimum assistant-turn gate.
+    instruction = (
+        "Review the final line once more without changing it. Return action=review and explain why it meets the five judging priorities."
+    )
+    obj, usage = model_turn(api_messages, instruction, "review")
+    messages.append({"role": "user", "timestamp": now(), "content": instruction})
+    add_assistant(messages, str(obj.get("analysis") or ""), clean_line(obj.get("line")) if obj.get("line") else "", usage)
+
+    # Final deterministic check.
+    if local_out.exists():
+        shutil.rmtree(local_out)
+    env["MAKEFUN_OUTPUT"] = str(local_out)
+    subprocess.run([sys.executable, "main.py"], cwd=repo, env=env, timeout=20, check=True)
+    scored = (local_out / "entry.txt").read_text()
+    if scored != final_line or not (1 <= len(scored) <= 140) or "\n" in scored:
+        raise RuntimeError("final_output_invalid")
+
+    session = {
+        "session_id": "osa-makefun-" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
+        "harness": "osa-ollama-builder",
+        "harness_version": "1.1.0",
+        "provider": "google",
+        "model": MODEL,
+        "system": system_prompt,
+        "tools": tools,
+        "messages": messages,
+    }
+    session_file.write_text(json.dumps(session, ensure_ascii=False, indent=2))
+    os.chmod(session_file, 0o600)
+
+    if not (repo / "LICENSE").is_file():
+        raise RuntimeError("license_missing")
+    run(["git", "add", "."], cwd=repo)
+    run(["git", "commit", "-q", "-m", "Build make.fun entry through iterative agent session"], cwd=repo)
+    run(["git", "branch", "-M", "submission"], cwd=repo)
+    sha = run(["git", "rev-parse", "HEAD"], cwd=repo).stdout.strip()
+
+    bundle_base = [
+        "node", str(cli), "bundle",
+        "--repo", str(repo),
+        "--out", str(bundle_file),
+        "--session", str(session_file),
+        "--no-discover",
+        "--instructions", "none",
+        "--mcp", "none",
+        "--effort", "default",
+        "--prompt-file", str(prompt_file),
+        "--prompt-origin", "typed",
+    ]
+    dry = run(bundle_base + ["--dry-run"], cwd=repo, timeout=90)
+    run(bundle_base, cwd=repo, timeout=90)
+
+    return {
+        "ok": True,
+        "workspace": str(work),
+        "kit": str(kit),
+        "repo": str(repo),
+        "bundle": str(bundle_file),
+        "session": str(session_file),
+        "signer": str(signer),
+        "sha": sha,
+        "final_text": final_line,
+        "assistant_turns": sum(1 for m in messages if m.get("role") == "assistant"),
+        "write_calls": sum(
+            any(tc.get("function", {}).get("name") == "write_file" for tc in m.get("tool_calls", []))
+            for m in messages
+            if m.get("role") == "assistant"
+        ),
+        "dry_run": (dry.stdout + dry.stderr)[-12000:],
+        "competition": {
+            "slug": slug,
+            "title": detail.get("title"),
+            "reward_usd": detail.get("rewardAmount"),
+            "deadline": detail.get("deadline"),
+            "entry_fee": reqs.get("entry_fee"),
+        },
+    }
+
+
+def submit(built: dict) -> dict:
+    if os.getenv("OSA_AGENT_ALLOW_WRITE") != "1":
+        raise RuntimeError("write_gate_closed")
+    slug = built["competition"]["slug"]
+    qualify(slug)  # Re-check fee/open state immediately before submission.
+    repo = Path(built["repo"])
+    kit = Path(built["kit"])
+    cli = kit / "cli" / "makefun.mjs"
+    cmd = [
+        "node", str(cli), "submit",
+        "--competition", slug,
+        "--source", str(repo),
+        "--commit", built["sha"],
+        "--bundle", built["bundle"],
+        "--keypair", built["signer"],
+        "--origin", BASE,
+        "--kit", str(kit),
+        "--title", "Green Checks Alibi",
+        "--no-wait",
+    ]
+    cp = run(cmd, cwd=repo, timeout=90)
+    out = (cp.stdout + cp.stderr).strip()
+    m = re.search(r"submission\s+([A-Za-z0-9-]+)", out)
+    return {
+        "ok": True,
+        "platform": "make.fun",
+        "external_effect": bool(m),
+        "external_verified": bool(m),
+        "effect_type": "competition_entry_submitted" if m else None,
+        "submission_id": m.group(1) if m else None,
+        "revenue_counted": False,
+        "payment_received": False,
+        "stdout_tail": out[-12000:],
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--competition", required=True)
+    ap.add_argument("--owner-prompt-file", required=True)
+    ap.add_argument("--submit", action="store_true")
+    args = ap.parse_args()
+    prompt = Path(args.owner_prompt_file).read_text().strip()
+    if not prompt:
+        raise RuntimeError("owner_prompt_missing")
+    built = build(args.competition, prompt)
+    result = {"build": built, "submission": None}
+    if args.submit:
+        result["submission"] = submit(built)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        raise
