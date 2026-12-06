@@ -80,3 +80,22 @@ test('explicit marketplace submit goal surfaces gated browser writer', () => {
   assert.equal(plan[1].requires_args, true);
   assert.equal(plan[1].access, 'write');
 });
+
+
+test('global paid-market goal includes make.fun and GitHub bounty fallback lanes', () => {
+  const agents = [
+    { id: 'taskmarket-scout', args: 'none', enabled: true, access: 'read_only' },
+    { id: 'makefun-scout', args: 'none', enabled: true, access: 'read_only' },
+    { id: 'taskmarket-worker', args: 'none', enabled: true, access: 'write' },
+    { id: 'superteam-revenue-worker', args: 'none', enabled: true, access: 'write' },
+    { id: 'github-bounty-worker', args: 'none', enabled: true, access: 'write' },
+  ];
+  const ids = planForGoal('advance best revenue path to first dollar worldwide paid bounty', agents).map((x) => x.id);
+  assert.deepEqual(ids, [
+    'taskmarket-scout',
+    'makefun-scout',
+    'taskmarket-worker',
+    'superteam-revenue-worker',
+    'github-bounty-worker',
+  ]);
+});
