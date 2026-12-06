@@ -50,6 +50,34 @@
       "enabled": true
     },
     {
+      "id": "github-bounty-worker",
+      "name": "GitHub Algora Bounty Worker",
+      "domain": "commercial",
+      "purpose": "Run one bounded GitHub/Algora bounty cycle. It may post a public bounty attempt only after the existing hunter has produced and tested a preparation and authenticated GitHub write access is valid. It never broadcasts financial transactions.",
+      "command": [
+        "node",
+        "tools/github-bounty-worker.mjs"
+      ],
+      "args": "none",
+      "access": "write",
+      "revenue_impact": "direct",
+      "enabled": true
+    },
+    {
+      "id": "makefun-scout",
+      "name": "make.fun Competition Scout",
+      "domain": "commercial",
+      "purpose": "Read the official make.fun open competition API and rank current zero-fee coding bounties by payout, competition and deadline. Read-only; submission is a separate capability.",
+      "command": [
+        "node",
+        "tools/makefun-scout.mjs"
+      ],
+      "args": "none",
+      "access": "read_only",
+      "revenue_impact": "direct",
+      "enabled": true
+    },
+    {
       "id": "revenue-scout",
       "name": "Revenue Scout",
       "domain": "commercial",
