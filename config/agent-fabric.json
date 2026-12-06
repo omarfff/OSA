@@ -78,6 +78,20 @@
       "enabled": true
     },
     {
+      "id": "makefun-worker",
+      "name": "make.fun Bounded Revenue Worker",
+      "domain": "commercial",
+      "purpose": "Build and optionally submit one verified zero-fee make.fun entry using a real multi-turn local model transcript. It refuses non-zero entry fees, unverifiable prerequisites, missing owner prompt, missing signer, bundle failures, and any submission unless the global write gate is open. A submission is never counted as revenue.",
+      "command": [
+        "python3",
+        "tools/makefun-worker.py"
+      ],
+      "args": "required",
+      "access": "write",
+      "revenue_impact": "direct",
+      "enabled": true
+    },
+    {
       "id": "revenue-scout",
       "name": "Revenue Scout",
       "domain": "commercial",
