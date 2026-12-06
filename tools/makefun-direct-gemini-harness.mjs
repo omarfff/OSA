@@ -35,6 +35,11 @@ const system=[
   'Only create files explicitly needed for the competition. Never modify .makefun/freshness.json or LICENSE.',
   taskContext ? '--- RECORDED COMPETITION CONTEXT ---\n'+taskContext+'\n--- END RECORDED COMPETITION CONTEXT ---' : ''
 ].filter(Boolean).join('\n');
+if (process.env.OSA_MAKEFUN_SYSTEM_EXPORT_FILE) {
+  const systemExport=path.resolve(process.env.OSA_MAKEFUN_SYSTEM_EXPORT_FILE);
+  await fs.mkdir(path.dirname(systemExport),{recursive:true});
+  await fs.writeFile(systemExport,system+'\n',{encoding:'utf8',mode:0o600});
+}
 const endpoint=new URL(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`);
 endpoint.searchParams.set('key',apiKey);
 const started=iso();
