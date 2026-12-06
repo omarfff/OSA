@@ -128,8 +128,14 @@ export function planForGoal(goal, agents) {
   };
 
   const explicitPaidMarket = /taskmarket|basedagents|funded task|paid task|first dollar|microtask|base mainnet|usdc task|x402 task|zero[- ]spend|best revenue path|monetizable opportunit|revenue pipeline|advance verified revenue|time-to-cash/.test(text);
+  const makefunWork = /make\.fun|makefun|revenue\.market\.makefun/.test(text);
   const settlementCheck = /payment|settlement|payout|wallet|revenue truth|canonical revenue|paid\b/.test(text);
   const prospectWork = /lead|prospect|outreach|buyer|sales|mcp|endpoint|conversion/.test(text);
+
+  if (makefunWork) {
+    add('makefun-scout', 'read official make.fun competitions and rank zero-fee executable bounties');
+    add('makefun-worker', 'build and submit one truthful zero-fee make.fun entry using a real multi-turn transcript and the existing account');
+  }
 
   if (explicitPaidMarket) {
     add('taskmarket-scout', 'read official Base Mainnet funded task state directly; rank executable work before any LLM interpretation');
