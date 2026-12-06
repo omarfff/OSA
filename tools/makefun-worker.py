@@ -21,12 +21,15 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 import urllib.request
+import urllib.error
 
 BASE = "https://make.fun"
 MODEL = os.getenv("OSA_MAKEFUN_MODEL", "llama3.2:1b")
 OLLAMA = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
 PROVIDER = os.getenv("OSA_MAKEFUN_PROVIDER", "ollama")
+MODEL_TIMEOUT = int(os.getenv("OSA_MAKEFUN_MODEL_TIMEOUT", "120"))
 ROOT = Path(os.getenv("OSA_MAKEFUN_WORKSPACE", "/opt/osa/workspace/revenue/makefun"))
 
 
@@ -99,8 +102,21 @@ def model_turn(api_messages: list[dict], instruction: str, action: str) -> tuple
         data=json.dumps(payload).encode(),
         headers={"content-type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=50) as resp:
-        data = json.load(resp)
+    data = None
+    last_error: Exception | None = None
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=MODEL_TIMEOUT) as resp:
+                data = json.load(resp)
+            break
+        except (TimeoutError, urllib.error.URLError) as exc:
+            last_error = exc
+            if attempt == 0:
+                time.sleep(2)
+                continue
+            raise RuntimeError("model_request_timeout_after_retry") from exc
+    if data is None:
+        raise RuntimeError("model_request_failed") from last_error
     raw = ((data.get("message") or {}).get("content") or "").strip()
     usage = {
         "input_tokens": int(data.get("prompt_eval_count") or 0),
