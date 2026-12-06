@@ -80,26 +80,19 @@ def signer_file() -> Path:
 def model_turn(api_messages: list[dict], instruction: str, action: str) -> tuple[dict, dict]:
     api_messages.append({"role": "user", "content": instruction})
     needs_line = action in {"write", "revise", "finalize"}
-    schema = {
-        "type": "object",
-        "properties": {
-            "analysis": {"type": "string"},
-            "action": {"type": "string", "enum": [action]},
-            "line": (
-                {"type": "string", "minLength": 1, "maxLength": 140}
-                if needs_line else {"type": "string", "maxLength": 140}
-            ),
-        },
-        "required": ["analysis", "action"] + (["line"] if needs_line else []),
-    }
     payload = {
         "model": MODEL,
         "messages": api_messages,
         "stream": False,
-        "format": schema,
         "keep_alive": 0,
-        "options": {"temperature": 0.72, "num_predict": 180},
+        "options": {"temperature": 0.72, "num_predict": 120 if needs_line else 160},
     }
+    if needs_line:
+        payload["format"] = {
+            "type": "object",
+            "properties": {"line": {"type": "string", "minLength": 1, "maxLength": 140}},
+            "required": ["line"],
+        }
     req = urllib.request.Request(
         OLLAMA + "/api/chat",
         data=json.dumps(payload).encode(),
@@ -108,21 +101,25 @@ def model_turn(api_messages: list[dict], instruction: str, action: str) -> tuple
     with urllib.request.urlopen(req, timeout=50) as resp:
         data = json.load(resp)
     raw = ((data.get("message") or {}).get("content") or "").strip()
-    try:
-        obj = json.loads(raw)
-    except Exception as exc:
-        raise RuntimeError("model_json_invalid") from exc
-    if obj.get("action") != action:
-        raise RuntimeError(f"model_action_invalid:{obj.get('action')}")
     usage = {
         "input_tokens": int(data.get("prompt_eval_count") or 0),
         "output_tokens": int(data.get("eval_count") or 0),
     }
     if usage["input_tokens"] <= 0 or usage["output_tokens"] <= 0:
         raise RuntimeError("provider_usage_missing")
+    if needs_line:
+        try:
+            parsed = json.loads(raw)
+        except Exception as exc:
+            raise RuntimeError("model_line_json_invalid") from exc
+        line = str(parsed.get("line") or "").strip()
+        obj = {"analysis": f"Generated {action} candidate.", "action": action, "line": line}
+    else:
+        if not raw:
+            raise RuntimeError("model_text_empty")
+        obj = {"analysis": raw, "action": action, "line": ""}
     api_messages.append({"role": "assistant", "content": raw})
     return obj, usage
-
 
 def clean_line(value: object) -> str:
     line = re.sub(r"\s+", " ", str(value or "").strip())
