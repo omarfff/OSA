@@ -24,8 +24,8 @@ import sys
 import urllib.request
 
 BASE = "https://make.fun"
-MODEL = os.getenv("OSA_MAKEFUN_MODEL", "gemma3:1b")
-OLLAMA = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
+MODEL = os.getenv("OSA_MAKEFUN_MODEL", "llama3.2:1b")
+OLLAMA = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")\nPROVIDER = os.getenv("OSA_MAKEFUN_PROVIDER", "ollama")
 ROOT = Path(os.getenv("OSA_MAKEFUN_WORKSPACE", "/opt/osa/workspace/revenue/makefun"))
 
 
@@ -84,7 +84,7 @@ def model_turn(api_messages: list[dict], instruction: str, action: str) -> tuple
         "model": MODEL,
         "messages": api_messages,
         "stream": False,
-        "keep_alive": 0,
+        "keep_alive": "10m",
         "options": {"temperature": 0.72, "num_predict": 120 if needs_line else 160},
     }
     if needs_line:
@@ -425,14 +425,6 @@ def build(slug: str, owner_prompt: str) -> dict:
         "Final edit changed only the TEXT assignment. The prior revision-turn source comment remains in the final file.",
     )
 
-    # One extra reflective turn so the build comfortably clears the minimum assistant-turn gate.
-    instruction = (
-        "Review the final line once more without changing it. Return action=review and explain why it satisfies this competition's brief, relevance, originality, clarity and brevity."
-    )
-    obj, usage = model_turn(api_messages, instruction, "review")
-    messages.append({"role": "user", "timestamp": now(), "content": instruction})
-    add_assistant(messages, str(obj.get("analysis") or ""), clean_line(obj.get("line")) if obj.get("line") else "", usage)
-
     # Final deterministic check.
     if local_out.exists():
         shutil.rmtree(local_out)
@@ -446,7 +438,7 @@ def build(slug: str, owner_prompt: str) -> dict:
         "session_id": "osa-makefun-" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
         "harness": "osa-ollama-builder",
         "harness_version": "1.1.0",
-        "provider": "google",
+        "provider": PROVIDER,
         "model": MODEL,
         "system": system_prompt,
         "tools": tools,
