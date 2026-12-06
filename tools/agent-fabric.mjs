@@ -133,8 +133,10 @@ export function planForGoal(goal, agents) {
 
   if (explicitPaidMarket) {
     add('taskmarket-scout', 'read official Base Mainnet funded task state directly; rank executable work before any LLM interpretation');
+    add('makefun-scout', 'read official make.fun competitions and rank zero-fee coding bounties before committing build time');
     add('taskmarket-worker', 'after read-only qualification, autonomously research allowed public sources and submit at most one verified Base bounty through the official CLI; account/KYC/write and payment gates remain mandatory');
     add('superteam-revenue-worker', 'discover official agent-eligible Superteam work and submit only when a protected existing agent credential and a verified self-contained deliverable are available');
+    add('github-bounty-worker', 'run the tested GitHub/Algora bounty hunter and create an external attempt only when authenticated write access and a verified preparation both exist');
   }
 
   if (/\bnear\b|agent market|mcp\/api preflight|cross-owner|وكيل.*سوق|سوق.*وكيل/.test(text)) {
@@ -165,6 +167,8 @@ export function planForGoal(goal, agents) {
   }
 
   if (/bounty|superteam|algora|laborx|layer3|marketplace|worldwide paid|مهمة|باونتي|مكاف|سوق/.test(text)) {
+    add('makefun-scout', 'rank live make.fun coding competitions, preferring zero-fee entry');
+    add('github-bounty-worker', 'attempt a tested GitHub/Algora bounty only when the authenticated write gate is valid');
     add('browser-market-scout', 'read public marketplace pages through the hardened Chromium runtime without account actions');
     if (/submit|apply|application|proposal|bid|send|تقديم|ارسال|إرسال/.test(text)) {
       add('browser-market-writer', 'execute only an explicit registry-defined submission recipe after authenticated-session and gate verification');
