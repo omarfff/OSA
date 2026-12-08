@@ -27,7 +27,7 @@ const out={
 };
 
 // Cash already earned outranks new work.
-const lifecycle=await run('tools/taskmarket-lifecycle-worker.mjs',{OSA_AGENT_ALLOW_WRITE:'1'},180000);
+const lifecycle=await run('tools/taskmarket-lifecycle-worker.mjs',{OSA_AGENT_ALLOW_WRITE:'1'},75000);
 out.lifecycle=lifecycle.result||{ok:false,error:String(lifecycle.stderr).slice(-1000)};
 if(!lifecycle.ok || lifecycle.result?.ok===false) out.ok=false;
 if(Array.isArray(lifecycle.result?.settled) && lifecycle.result.settled.length){
