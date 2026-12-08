@@ -29,9 +29,16 @@ begin
     );
   end if;
 
-  exec_id := osa_company.pick_fabric_executor();
+  select a.id into exec_id
+  from public.osa_vps_agents a
+  where a.status='online'
+    and coalesce(a.metadata->>'role','')='controller'
+    and a.last_seen > now()-interval '5 minutes'
+  order by a.last_seen desc
+  limit 1;
+
   if exec_id is null then
-    return jsonb_build_object('state','no_live_executor');
+    return jsonb_build_object('state','no_live_controller');
   end if;
 
   insert into public.osa_vps_tasks(
