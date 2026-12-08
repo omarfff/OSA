@@ -86,6 +86,7 @@ test('global paid-market goal includes make.fun and GitHub bounty fallback lanes
   const agents = [
     { id: 'taskmarket-scout', args: 'none', enabled: true, access: 'read_only' },
     { id: 'makefun-scout', args: 'none', enabled: true, access: 'read_only' },
+    { id: 'makefun-auto-worker', args: 'none', enabled: true, access: 'write' },
     { id: 'taskmarket-worker', args: 'none', enabled: true, access: 'write' },
     { id: 'superteam-revenue-worker', args: 'none', enabled: true, access: 'write' },
     { id: 'github-bounty-worker', args: 'none', enabled: true, access: 'write' },
@@ -94,6 +95,7 @@ test('global paid-market goal includes make.fun and GitHub bounty fallback lanes
   assert.deepEqual(ids, [
     'taskmarket-scout',
     'makefun-scout',
+    'makefun-auto-worker',
     'taskmarket-worker',
     'superteam-revenue-worker',
     'github-bounty-worker',
