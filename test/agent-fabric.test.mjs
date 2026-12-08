@@ -39,11 +39,13 @@ test('revenue goal plans revenue-first agents', () => {
 test('first-dollar TaskMarket goal plans scout then gated writer', () => {
   const agents = [
     { id: 'taskmarket-scout', args: 'none', enabled: true, access: 'read_only' },
+    { id: 'taskmarket-first-cash', args: 'none', enabled: true, access: 'write' },
+    { id: 'taskmarket-lifecycle', args: 'none', enabled: true, access: 'write' },
     { id: 'taskmarket-worker', args: 'none', enabled: true, access: 'write' },
     { id: 'revenue-scout', args: 'none', enabled: true, access: 'read_only' },
   ];
   const plan = planForGoal('first dollar TaskMarket Base USDC zero-spend task', agents);
-  assert.deepEqual(plan.map((x) => x.id), ['taskmarket-scout', 'taskmarket-worker']);
+  assert.deepEqual(plan.map((x) => x.id), ['taskmarket-scout', 'taskmarket-first-cash', 'taskmarket-lifecycle', 'taskmarket-worker']);
   assert.equal(plan[1].access, 'write');
 });
 
@@ -85,6 +87,8 @@ test('explicit marketplace submit goal surfaces gated browser writer', () => {
 test('global paid-market goal includes make.fun and GitHub bounty fallback lanes', () => {
   const agents = [
     { id: 'taskmarket-scout', args: 'none', enabled: true, access: 'read_only' },
+    { id: 'taskmarket-first-cash', args: 'none', enabled: true, access: 'write' },
+    { id: 'taskmarket-lifecycle', args: 'none', enabled: true, access: 'write' },
     { id: 'makefun-scout', args: 'none', enabled: true, access: 'read_only' },
     { id: 'makefun-auto-worker', args: 'none', enabled: true, access: 'write' },
     { id: 'taskmarket-worker', args: 'none', enabled: true, access: 'write' },
@@ -94,6 +98,8 @@ test('global paid-market goal includes make.fun and GitHub bounty fallback lanes
   const ids = planForGoal('advance best revenue path to first dollar worldwide paid bounty', agents).map((x) => x.id);
   assert.deepEqual(ids, [
     'taskmarket-scout',
+    'taskmarket-first-cash',
+    'taskmarket-lifecycle',
     'makefun-scout',
     'makefun-auto-worker',
     'taskmarket-worker',
@@ -106,6 +112,8 @@ test('global paid-market goal includes make.fun and GitHub bounty fallback lanes
 test('specific market goals stay on their own execution lane', () => {
   const agents = [
     { id: 'taskmarket-scout', args: 'none', enabled: true, access: 'read_only' },
+    { id: 'taskmarket-first-cash', args: 'none', enabled: true, access: 'write' },
+    { id: 'taskmarket-lifecycle', args: 'none', enabled: true, access: 'write' },
     { id: 'taskmarket-worker', args: 'none', enabled: true, access: 'write' },
     { id: 'makefun-scout', args: 'none', enabled: true, access: 'read_only' },
     { id: 'makefun-auto-worker', args: 'none', enabled: true, access: 'write' },
@@ -114,7 +122,7 @@ test('specific market goals stay on their own execution lane', () => {
   ];
   assert.deepEqual(
     planForGoal('Submit one executable TaskMarket bounty', agents).map((x) => x.id),
-    ['taskmarket-scout', 'taskmarket-worker']
+    ['taskmarket-scout', 'taskmarket-first-cash', 'taskmarket-lifecycle', 'taskmarket-worker']
   );
   assert.deepEqual(
     planForGoal('Enter one executable make.fun cash bounty', agents).map((x) => x.id),
