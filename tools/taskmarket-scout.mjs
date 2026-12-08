@@ -5,7 +5,10 @@ const CHAIN_ID = Number(process.env.OSA_TASKMARKET_CHAIN_ID || 8453);
 const MIN_REWARD = Number(process.env.OSA_TASKMARKET_MIN_REWARD_USD || 0.1);
 const MAX_REWARD = Number(process.env.OSA_TASKMARKET_MAX_REWARD_USD || 1000);
 const DEADLINE_HOURS = Number(process.env.OSA_TASKMARKET_DEADLINE_HOURS || 168);
-const LIMIT = Math.max(1, Math.min(Number(process.env.OSA_TASKMARKET_LIMIT || 50), 100));
+const LIMIT = Math.max(1, Math.min(Number(process.env.OSA_TASKMARKET_LIMIT || 100), 100));
+const SORTS = String(process.env.OSA_TASKMARKET_SORTS || 'newest,reward_desc')
+  .split(',').map((x) => x.trim()).filter((x) => ['newest','reward_desc','deadline_asc'].includes(x));
+if (!SORTS.length) SORTS.push('newest','reward_desc');
 const TIMEOUT_MS = Math.max(3000, Math.min(Number(process.env.OSA_TASKMARKET_TIMEOUT_MS || 12000), 30000));
 
 const NETWORKS = new Map([
@@ -69,26 +72,38 @@ function score(task) {
   const reward = usd(task?.netReward ?? task?.reward);
   const recent = Number(task?.recentActivityCount || 0);
   const lifetime = Number(task?.submissionCount || 0) + Number(task?.pitchCount || 0) + Number(task?.auctionBidCount || 0);
-  const zero = zeroSpendEntry(task) ? 30 : -50;
-  const modeBonus = task?.mode === 'claim' ? 12 : task?.mode === 'bounty' ? 8 : -20;
-  const requirementsPenalty = (Array.isArray(task?.identity) ? task.identity.length : 0) * 8
-    + (Array.isArray(task?.verifiedBy) ? task.verifiedBy.length : 0) * 12;
-  return Math.round(reward * 10 + zero + modeBonus - Math.min(recent * 2, 20) - Math.min(lifetime, 20) - requirementsPenalty);
+  const zero = zeroSpendEntry(task) ? 45 : -80;
+  // First-cash priority: an exclusive zero-stake claim is more valuable than
+  // another high-competition bounty even when its headline reward is smaller.
+  const modeBonus = task?.mode === 'claim' ? 80 : task?.mode === 'bounty' ? 10 : -30;
+  const requirementsPenalty = (Array.isArray(task?.identity) ? task.identity.length : 0) * 15
+    + (Array.isArray(task?.verifiedBy) ? task.verifiedBy.length : 0) * 20;
+  const competitionPenalty = Math.min(lifetime * 2.5, 100) + Math.min(recent * 2, 30);
+  return Math.round(Math.min(reward * 8, 80) + zero + modeBonus - competitionPenalty - requirementsPenalty);
 }
 
 async function main() {
   const network = networkInfo(CHAIN_ID);
-  const q = new URLSearchParams({
-    chainId: String(CHAIN_ID),
-    status: 'open',
-    minReward: String(Math.round(MIN_REWARD * 1e6)),
-    maxReward: String(Math.round(MAX_REWARD * 1e6)),
-    deadlineHours: String(DEADLINE_HOURS),
-    sort: 'reward_desc',
-    limit: String(LIMIT),
-  });
-  const list = await getJson(`/api/tasks?${q.toString()}`);
-  const tasks = Array.isArray(list?.tasks) ? list.tasks : [];
+  const lists = [];
+  for (const sort of SORTS) {
+    const q = new URLSearchParams({
+      chainId: String(CHAIN_ID),
+      status: 'open',
+      minReward: String(Math.round(MIN_REWARD * 1e6)),
+      maxReward: String(Math.round(MAX_REWARD * 1e6)),
+      deadlineHours: String(DEADLINE_HOURS),
+      sort,
+      limit: String(LIMIT),
+    });
+    lists.push({ sort, data: await getJson(`/api/tasks?${q.toString()}`) });
+  }
+  const byId = new Map();
+  for (const { data } of lists) {
+    for (const task of (Array.isArray(data?.tasks) ? data.tasks : [])) {
+      if (task?.id && !byId.has(task.id)) byId.set(task.id, task);
+    }
+  }
+  const tasks = [...byId.values()];
   const ranked = tasks
     .filter((t) => Number(t?.chainId) === CHAIN_ID)
     .map((t) => ({
@@ -149,8 +164,10 @@ async function main() {
     filter: { min_reward_usd: MIN_REWARD, max_reward_usd: MAX_REWARD, deadline_hours: DEADLINE_HOURS, zero_spend_preferred: true, discovery_includes_paid_entry: true },
     found: tasks.length,
     candidates,
-    hasMore: Boolean(list?.hasMore),
-    nextCursor: list?.nextCursor ?? null,
+    sorts: SORTS,
+    pages: lists.map(({sort,data}) => ({sort,hasMore:Boolean(data?.hasMore),nextCursor:data?.nextCursor ?? null})),
+    hasMore: lists.some(({data}) => Boolean(data?.hasMore)),
+    nextCursor: null,
   }) + '\n');
 }
 
