@@ -139,7 +139,8 @@ export function planForGoal(goal, agents) {
 
   if (explicitPaidMarket) {
     add('taskmarket-scout', 'read official Base Mainnet funded task state directly; rank executable work before any LLM interpretation');
-    add('makefun-scout', 'read official make.fun competitions and rank zero-fee coding bounties before committing build time');\n    add('makefun-auto-worker', 'attempt one current zero-fee make.fun opportunity end-to-end without manual slug handoff');
+    add('makefun-scout', 'read official make.fun competitions and rank zero-fee coding bounties before committing build time');
+    add('makefun-auto-worker', 'attempt one current zero-fee make.fun opportunity end-to-end without manual slug handoff');
     add('taskmarket-worker', 'after read-only qualification, autonomously research allowed public sources and submit at most one verified Base bounty through the official CLI; account/KYC/write and payment gates remain mandatory');
     add('superteam-revenue-worker', 'discover official agent-eligible Superteam work and submit only when a protected existing agent credential and a verified self-contained deliverable are available');
     add('github-bounty-worker', 'run the tested GitHub/Algora bounty hunter and create an external attempt only when authenticated write access and a verified preparation both exist');
