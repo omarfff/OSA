@@ -95,6 +95,7 @@ async function main() {
       sort,
       limit: String(LIMIT),
     });
+    if (['claim','bounty','pitch','benchmark','auction'].includes(MODE)) q.set('mode', MODE);
     lists.push({ sort, data: await getJson(`/api/tasks?${q.toString()}`) });
   }
   const byId = new Map();
