@@ -3,6 +3,11 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execFileP=promisify(execFile);
+const TOTAL_BUDGET_MS=Math.max(120000,Number(process.env.OSA_FIRST_CASH_TOTAL_BUDGET_MS||420000));
+const DEADLINE=Date.now()+TOTAL_BUDGET_MS;
+function remaining(cap){
+  return Math.max(15000,Math.min(cap,DEADLINE-Date.now()));
+}
 function parse(text=''){
   const raw=String(text).trim();
   try{return JSON.parse(raw)}catch{}
@@ -27,7 +32,7 @@ const out={
 };
 
 // Cash already earned outranks new work.
-const lifecycle=await run('tools/taskmarket-lifecycle-worker.mjs',{OSA_AGENT_ALLOW_WRITE:'1'},180000);
+const lifecycle=await run('tools/taskmarket-lifecycle-worker.mjs',{OSA_AGENT_ALLOW_WRITE:'1'},remaining(90000));
 out.lifecycle=lifecycle.result||{ok:false,error:String(lifecycle.stderr).slice(-1000)};
 if(!lifecycle.ok || lifecycle.result?.ok===false) out.ok=false;
 if(Array.isArray(lifecycle.result?.settled) && lifecycle.result.settled.length){
@@ -51,7 +56,7 @@ if(revisions.length){
       OSA_TASKMARKET_CHAIN_ID:chain,
       OSA_TASKMARKET_TARGET_TASK_ID:rev.task_id,
       OSA_TASKMARKET_REVISION_CONTEXT:JSON.stringify(rev.revision_context||rev),
-    },360000);
+    },remaining(300000));
     out.revision_attempt={network:rev.network,task_id:rev.task_id,due_at:rev.due_at||null,ok:attempt.ok,result:attempt.result||null,error:attempt.ok?null:String(attempt.stderr).slice(-1200)};
     if(attempt.result?.external_effect===true){
       out.external_effect=true;
@@ -72,6 +77,10 @@ const networks=[
   {name:'tempo',chain:'4217'},
 ];
 for(const n of networks){
+  if(DEADLINE-Date.now()<30000){
+    out.attempts.push({network:n.name,ok:true,result:null,error:null,skipped:'cycle_time_budget_exhausted'});
+    break;
+  }
   const attempt=await run('tools/taskmarket-worker.mjs',{
     OSA_AGENT_ALLOW_WRITE:'1',
     OSA_TASKMARKET_WORKER_DRY_RUN:'0',
@@ -81,7 +90,7 @@ for(const n of networks){
     OSA_TASKMARKET_MIN_REWARD_USD:'0.01',
     OSA_TASKMARKET_SORTS:'newest,reward_desc',
     OSA_TASKMARKET_LIMIT:'100',
-  },360000);
+  },remaining(300000));
   const row={network:n.name,ok:attempt.ok,result:attempt.result||null,error:attempt.ok?null:String(attempt.stderr).slice(-1200)};
   out.attempts.push(row);
   if(!attempt.ok || attempt.result?.ok===false) out.ok=false;
