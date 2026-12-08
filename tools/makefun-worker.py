@@ -88,6 +88,7 @@ def model_turn(api_messages: list[dict], instruction: str, action: str) -> tuple
         "model": MODEL,
         "messages": api_messages,
         "stream": False,
+        "think": False,
         "keep_alive": "10m",
         "options": {"temperature": 0.62, "num_predict": 96 if needs_line else 120},
     }
