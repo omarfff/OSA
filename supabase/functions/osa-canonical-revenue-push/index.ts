@@ -46,12 +46,13 @@ Deno.serve(async(req:Request)=>{
           and coalesce((metadata->>'settlement_success')::boolean,false)=true
       ),
       marketplace as (
-        select id,provider,amount_minor,currency,payment_id,fulfilled_at,created_at
+        select id,provider,amount_minor,currency,payment_id,fulfilled_at,created_at,
+               coalesce(nullif(raw_payload->>'amount_usd','')::numeric,amount_minor::numeric/100.0) amount_usd
         from public.payment_events
         where provider in ('taskmarket','makefun')
           and event_type='payment.succeeded'
           and status='fulfilled'
-          and coalesce(amount_minor,0)>0
+          and coalesce(nullif(raw_payload->>'amount_usd','')::numeric,amount_minor::numeric/100.0)>0
           and payment_id is not null
           and coalesce((raw_payload->>'settlement_verified')::boolean,false)=true
           and lower(coalesce(raw_payload->>'environment',''))='mainnet'
@@ -65,13 +66,13 @@ Deno.serve(async(req:Request)=>{
         coalesce((select sum(price_usd) from x402),0)::text verified_x402,
         (select count(*) from x402)::int verified_x402_count,
         (select max(created_at) from x402) verified_x402_latest,
-        coalesce((select sum(amount_minor)::numeric/100.0 from marketplace),0)::text verified_marketplace_usd,
+        coalesce((select sum(amount_usd) from marketplace),0)::text verified_marketplace_usd,
         (select count(*) from marketplace)::int verified_marketplace_count,
         (select max(coalesce(fulfilled_at,created_at)) from marketplace) verified_marketplace_latest,
         (
           coalesce((select sum(amount_usd) from direct),0)
           + coalesce((select sum(price_usd) from x402),0)
-          + coalesce((select sum(amount_minor)::numeric/100.0 from marketplace),0)
+          + coalesce((select sum(amount_usd) from marketplace),0)
         )::text verified_external_revenue_usd
     `;
     const r=rows[0];
