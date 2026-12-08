@@ -26,10 +26,10 @@ import urllib.request
 import urllib.error
 
 BASE = "https://make.fun"
-MODEL = os.getenv("OSA_MAKEFUN_MODEL", "llama3.2:1b")
+MODEL = os.getenv("OSA_MAKEFUN_MODEL", "qwen3.5:0.8b")
 OLLAMA = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
 PROVIDER = os.getenv("OSA_MAKEFUN_PROVIDER", "ollama")
-MODEL_TIMEOUT = int(os.getenv("OSA_MAKEFUN_MODEL_TIMEOUT", "120"))
+MODEL_TIMEOUT = int(os.getenv("OSA_MAKEFUN_MODEL_TIMEOUT", "45"))
 ROOT = Path(os.getenv("OSA_MAKEFUN_WORKSPACE", "/opt/osa/workspace/revenue/makefun"))
 
 
@@ -89,7 +89,7 @@ def model_turn(api_messages: list[dict], instruction: str, action: str) -> tuple
         "messages": api_messages,
         "stream": False,
         "keep_alive": "10m",
-        "options": {"temperature": 0.72, "num_predict": 120 if needs_line else 160},
+        "options": {"temperature": 0.62, "num_predict": 96 if needs_line else 120},
     }
     if needs_line:
         payload["format"] = {
