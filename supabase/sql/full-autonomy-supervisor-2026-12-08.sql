@@ -167,9 +167,39 @@ begin
   if not canonical_fresh then health_score:=health_score-20; violations:=violations||jsonb_build_array(jsonb_build_object('invariant','canonical_revenue_freshness','value',false)); end if;
   if recent_failure.id is not null then health_score:=health_score-15; violations:=violations||jsonb_build_array(jsonb_build_object('invariant','unhandled_recent_runtime_failure','vps_task_id',recent_failure.id)); end if;
   if verified_revenue=0 and external_effect_runs=0 then health_score:=health_score-10; violations:=violations||jsonb_build_array(jsonb_build_object('invariant','external_effect_progress','value',0)); end if;
-  if no_effect_runs>=2 then health_score:=health_score-10; violations:=violations||jsonb_build_array(jsonb_build_object('invariant','repeat_no_external_effect','count',no_effect_runs,'limit',2)); end if;
+  if no_effect_runs>=2 and external_effect_runs=0 then health_score:=health_score-10; violations:=violations||jsonb_build_array(jsonb_build_object('invariant','repeat_no_external_effect','count',no_effect_runs,'limit',2)); end if;
   if owner_action_required then health_score:=health_score-5; violations:=violations||jsonb_build_array(jsonb_build_object('invariant','owner_only_blocker','action',owner_action)); end if;
   health_score:=greatest(0,health_score);
+
+  if exists(
+    select 1 from pg_catalog.jsonb_array_elements(violations) x
+    where x ? 'error'
+  ) then
+    insert into osa_company.tasks(
+      plan_date,task_key,division_id,assigned_to,reports_to,title,objective,
+      priority,state,source,source_ref,evidence_required,evidence,due_at
+    ) values(
+      p_date,'engineering.autonomy_control_plane_repair','engineering',
+      'eng.self-healer','mgr.engineering',
+      'Repair autonomy control-plane stage failure',
+      'Diagnose and repair the newest autonomy supervisor stage error. Preserve all safety, settlement-truth, KYC/2FA, and bounded-financial controls. The system must continue unaffected lanes while the failing stage is repaired and verified.',
+      100,'queued','full_autonomy_supervisor','stage_error',true,
+      jsonb_build_object(
+        'violations',violations,
+        'closure_criteria',jsonb_build_array(
+          'failing stage runs without error',
+          'regression check added or deterministic guard installed',
+          'other autonomy lanes remained operational'
+        ),
+        'psychiatry_excluded',true,
+        'created_at',now()
+      ),
+      now()+interval '60 minutes'
+    )
+    on conflict(plan_date,task_key) do update set
+      priority=100,state=case when osa_company.tasks.state='succeeded' then 'queued' else osa_company.tasks.state end,
+      objective=excluded.objective,evidence=excluded.evidence,blocked_reason=null,due_at=excluded.due_at,updated_at=now();
+  end if;
 
   update osa_company.agents
   set metadata=coalesce(metadata,'{}'::jsonb)||jsonb_build_object(
