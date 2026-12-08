@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileP=promisify(execFile);
+function parse(text=''){
+  const raw=String(text).trim();
+  try{return JSON.parse(raw)}catch{}
+  const i=raw.indexOf('{'); if(i>=0){try{return JSON.parse(raw.slice(i))}catch{}}
+  return null;
+}
+async function run(file,env={},timeout=360000){
+  try{
+    const {stdout,stderr}=await execFileP(process.execPath,[file],{
+      timeout,maxBuffer:8*1024*1024,env:{...process.env,...env}
+    });
+    return {ok:true,stdout,stderr,result:parse(stdout)};
+  }catch(e){
+    return {ok:false,stdout:e?.stdout||'',stderr:e?.stderr||e?.message||String(e),result:parse(e?.stdout||'')};
+  }
+}
+
+const out={
+  ok:true,platform:'TaskMarket',goal:'first_verified_cash',
+  environment:'mainnet',sandbox:false,
+  lifecycle:null,attempts:[],external_effect:false
+};
+
+// Cash already earned outranks new work.
+const lifecycle=await run('tools/taskmarket-lifecycle-worker.mjs',{OSA_AGENT_ALLOW_WRITE:'1'},180000);
+out.lifecycle=lifecycle.result||{ok:false,error:String(lifecycle.stderr).slice(-1000)};
+if(!lifecycle.ok || lifecycle.result?.ok===false) out.ok=false;
+if(Array.isArray(lifecycle.result?.settled) && lifecycle.result.settled.length){
+  out.external_effect=true;
+  out.business_outcome='settlement_executed';
+  process.stdout.write(JSON.stringify(out,null,2)+'\n');
+  process.exit(out.ok?0:1);
+}
+
+const networks=[
+  {name:'base',chain:'8453'},
+  {name:'tempo',chain:'4217'},
+];
+for(const n of networks){
+  const attempt=await run('tools/taskmarket-worker.mjs',{
+    OSA_AGENT_ALLOW_WRITE:'1',
+    OSA_TASKMARKET_WORKER_DRY_RUN:'0',
+    OSA_TASKMARKET_MODE:'claim',
+    OSA_TASKMARKET_NETWORK:n.name,
+    OSA_TASKMARKET_CHAIN_ID:n.chain,
+    OSA_TASKMARKET_MIN_REWARD_USD:'0.01',
+    OSA_TASKMARKET_SORTS:'newest,reward_desc',
+    OSA_TASKMARKET_LIMIT:'100',
+  },360000);
+  const row={network:n.name,ok:attempt.ok,result:attempt.result||null,error:attempt.ok?null:String(attempt.stderr).slice(-1200)};
+  out.attempts.push(row);
+  if(!attempt.ok || attempt.result?.ok===false) out.ok=false;
+  if(attempt.result?.external_effect===true){
+    out.external_effect=true;
+    out.business_outcome='exclusive_claim_delivered';
+    out.active_task={
+      network:n.name,
+      task_id:attempt.result.task_id||null,
+      reference_code:attempt.result.reference_code||null,
+      submission_id:attempt.result.submission_id||null,
+      reward_usd:attempt.result.reward_usd??null,
+      canonical_tracking_registered:attempt.result.canonical_tracking_registered===true,
+    };
+    break;
+  }
+}
+if(!out.external_effect) out.business_outcome='no_safe_zero_stake_claim_available';
+process.stdout.write(JSON.stringify(out,null,2)+'\n');
+if(!out.ok) process.exitCode=1;

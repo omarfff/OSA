@@ -139,8 +139,10 @@ export function planForGoal(goal, agents) {
   const prospectWork = /lead|prospect|outreach|buyer|sales|mcp|endpoint|conversion/.test(text);
 
   if (taskmarketWork) {
-    add('taskmarket-scout', 'read official Base Mainnet funded task state directly; rank executable work before execution');
-    add('taskmarket-worker', 'submit at most one verified TaskMarket bounty after capability and payment gates pass');
+    add('taskmarket-scout', 'read official Base/Tempo mainnet funded task state directly, including newest low-competition work');
+    add('taskmarket-first-cash', 'settle earned Claim cash first; otherwise acquire and deliver at most one safe zero-stake exclusive Claim');
+    add('taskmarket-lifecycle', 'close free Claim settlement actions and surface revision requests before opening more contest work');
+    add('taskmarket-worker', 'fallback to at most one verified TaskMarket bounty after capability and payment gates pass');
   }
 
   if (makefunWork) {
@@ -157,10 +159,12 @@ export function planForGoal(goal, agents) {
   }
 
   if (genericPaidMarket) {
-    add('taskmarket-scout', 'read official Base Mainnet funded task state directly; rank executable work before any LLM interpretation');
-    add('makefun-scout', 'read official make.fun competitions and rank zero-fee coding bounties before committing build time');
+    add('taskmarket-scout', 'read official Base/Tempo mainnet funded task state directly, including newest low-competition work');
+    add('taskmarket-first-cash', 'prefer exclusive zero-stake Claim work and settle earned Claim cash before opening new work');
+    add('taskmarket-lifecycle', 'close free Claim settlement actions and surface revisions');
+    add('makefun-scout', 'read official make.fun competitions and rank zero-fee work by paid-place economics before committing build time');
     add('makefun-auto-worker', 'attempt one current zero-fee make.fun opportunity end-to-end without manual slug handoff');
-    add('taskmarket-worker', 'after read-only qualification, autonomously research allowed public sources and submit at most one verified Base bounty through the official CLI; account/KYC/write and payment gates remain mandatory');
+    add('taskmarket-worker', 'fallback to one verified open-contest bounty only after the first-cash lane finds no exclusive Claim');
     add('superteam-revenue-worker', 'discover official agent-eligible Superteam work and submit only when a protected existing agent credential and a verified self-contained deliverable are available');
     add('github-bounty-worker', 'run the tested GitHub/Algora bounty hunter and create an external attempt only when authenticated write access and a verified preparation both exist');
   }

@@ -160,6 +160,16 @@ def simple_text_supported(detail: dict) -> bool:
     text = " ".join(
         str(detail.get(k) or "") for k in ("title", "summary", "description", "rules")
     ).lower()
+    # The current harness writes exactly one line to entry.txt. Do not let an
+    # incidental phrase such as "Hook (one sentence)" make a multi-line brief
+    # look supported.
+    multi_line = (
+        r"exactly\s+(?:two|three|four|[2-9])\s+lines",
+        r"(?:entry|deliverable|pitch)\s+(?:is|has|uses|must have)\s+(?:two|three|four|[2-9])\s+lines",
+        r"\b(?:two|three|four|[2-9])[- ]line\b",
+    )
+    if any(re.search(p, text) for p in multi_line):
+        return False
     markers = (
         "one line", "one-line", "one sentence", "one-sentence", "tagline",
         "excuse", "warning label", "prediction", "lie-off", "joke", "roast",
