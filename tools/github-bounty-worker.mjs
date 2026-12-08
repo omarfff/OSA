@@ -6,10 +6,23 @@ const execFile = promisify(execFileCb);
 const PY = process.env.OSA_BOUNTY_PYTHON || '/opt/osa-bounty-hunter/.venv/bin/python';
 const APP = process.env.OSA_BOUNTY_APP || '/opt/osa-bounty-hunter/bounty_hunter.py';
 
+async function bountyEnv() {
+  const env={...process.env,FINANCIAL_BROADCAST_ENABLED:'false'};
+  if (env.GITHUB_TOKEN || env.GH_CLI_BRIDGE_ENABLED != null) return env;
+  const gh=env.GH_BINARY || '/usr/bin/gh';
+  try {
+    await execFile(gh,['auth','status'],{timeout:15000,maxBuffer:256*1024,env:{...process.env}});
+    env.GH_CLI_BRIDGE_ENABLED='1';
+  } catch {}
+  return env;
+}
+
+const RUN_ENV=await bountyEnv();
+
 async function run(args, timeout=240000) {
   try {
     const {stdout='',stderr=''}=await execFile(PY,[APP,...args],{
-      timeout,maxBuffer:4*1024*1024,env:{...process.env,FINANCIAL_BROADCAST_ENABLED:'false'}
+      timeout,maxBuffer:4*1024*1024,env:RUN_ENV
     });
     return {ok:true,code:0,stdout:String(stdout).trim(),stderr:String(stderr).trim()};
   } catch (err) {
