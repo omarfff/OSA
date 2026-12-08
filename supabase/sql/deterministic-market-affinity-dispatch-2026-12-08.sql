@@ -1,5 +1,6 @@
 -- Deterministic market affinity + least-loaded executor routing — 2026-12-08
 -- Market-specific company tasks bypass the generic planner and run only their allow-listed worker.
+-- External-effect tasks respect the VPS 300s timeout policy.
 
 CREATE OR REPLACE FUNCTION osa_company.pick_fabric_executor()
  RETURNS uuid
@@ -247,7 +248,7 @@ for item in items:
         else:
             results.append({"agent":aid,"ok":False,"skipped":"required argument unavailable"})
             continue
-    agent_timeout=280 if aid=="makefun-worker" else (180 if contract=="external_effect" else 75)
+    agent_timeout=270 if aid=="makefun-auto-worker" else (260 if aid=="makefun-worker" else (240 if contract=="external_effect" else 75))
     p=run(["node","tools/agent-fabric.mjs","run",aid,*args],agent_timeout)
     attempted+=1
     try:
@@ -323,7 +324,7 @@ $CMD$,payload_b64);
       agent_id,command,cwd,timeout_sec,state,operation,risk_level,
       requested_at,requested_by,max_retries,attempt,idempotency_key,metadata
     ) values(
-      exec_id,cmd,'/opt/osa/gitops/OSA',240,'queued','inspect','low',
+      exec_id,cmd,'/opt/osa/gitops/OSA',case when r.contract_type='external_effect' then 300 else 180 end,'queued','inspect','low',
       now(),'osa_company.execution_dispatcher',1,0,
       'company-dispatch-'||r.task_id::text||'-'||extract(epoch from now())::bigint::text,
       jsonb_build_object(
