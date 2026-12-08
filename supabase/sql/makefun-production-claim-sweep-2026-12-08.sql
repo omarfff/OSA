@@ -1,6 +1,7 @@
 -- Production make.fun claim sweep — 2026-12-08
 -- Run only after tools/makefun-claim-sweep.py is present on the VPS main checkout.
 -- This queues an incoming-prize claim sweep; it does not initiate any outgoing payment.
+-- Risk exception: none.
 
 create or replace function osa_company.makefun_claim_sweep_cycle()
 returns jsonb
