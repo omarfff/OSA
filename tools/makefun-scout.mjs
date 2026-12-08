@@ -21,15 +21,26 @@ const rows=items.map(c=>{
   const fee=n(c.entryFeeUsd??c.entry_fee_usd);
   const reward=n(c.rewardAmount??c.reward_amount??c.potUsd);
   const submissions=n(c.submissionCount??c.submission_count);
+  const paidPlaces=n(c.paidPlaces??c.paid_places);
+  const bands=Array.isArray(c.prizeBands)?c.prizeBands:[];
+  const paidAmounts=bands.map((b)=>n(b?.usd)).filter((x)=>x>0);
+  const minPaidUsd=paidAmounts.length?Math.min(...paidAmounts):0;
   const deadline=Date.parse(c.deadline||'');
   const accepting=c.acceptingSubmissions!==false && (!Number.isFinite(deadline)||deadline>now);
   const zeroFee=fee===0;
   const code=String(c.category||'').toLowerCase()==='code';
-  const score=(zeroFee?100:0)+(code?30:0)+Math.min(100,reward)*2-Math.log10(submissions+1)*25;
+  const paidCoverage=paidPlaces>0 ? Math.min(1,paidPlaces/Math.max(1,submissions+1)) : 0;
+  // First-cash economics: paid-place coverage and floor payout matter more than headline pot.
+  const score=(zeroFee?120:0)+(code?20:0)+Math.min(80,reward)
+    + paidCoverage*180 + Math.min(30,minPaidUsd*20)
+    - Math.log10(submissions+1)*18;
   return {
     slug:safeText(c.slug||c.id,180),title:safeText(c.title,240),
     category:safeText(c.category,80),reward_usd:reward,entry_fee_usd:fee,
-    submissions,deadline:c.deadline||null,accepting_submissions:accepting,
+    submissions,paid_places:paidPlaces,min_paid_usd:minPaidUsd,
+    paid_place_coverage:Number(paidCoverage.toFixed(4)),
+    prerequisites:c.prerequisites??null,
+    deadline:c.deadline||null,accepting_submissions:accepting,
     skills:Array.isArray(c.skills)?c.skills.slice(0,8):[],score:Number(score.toFixed(2))
   };
 }).filter(x=>x.accepting_submissions)
