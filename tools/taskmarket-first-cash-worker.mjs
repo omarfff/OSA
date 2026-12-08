@@ -34,7 +34,14 @@ const out={
 // Cash already earned outranks new work.
 const lifecycle=await run('tools/taskmarket-lifecycle-worker.mjs',{OSA_AGENT_ALLOW_WRITE:'1'},remaining(75000));
 out.lifecycle=lifecycle.result||{ok:false,error:String(lifecycle.stderr).slice(-1000)};
-if(!lifecycle.ok || lifecycle.result?.ok===false) out.ok=false;
+out.transient_errors=[];
+if(!lifecycle.ok || lifecycle.result?.ok===false){
+  if(lifecycle.result?.transient_external===true){
+    out.transient_errors.push({stage:'lifecycle',detail:'TaskMarket inbox temporarily unavailable'});
+  }else{
+    out.ok=false;
+  }
+}
 if(Array.isArray(lifecycle.result?.settled) && lifecycle.result.settled.length){
   out.external_effect=true;
   out.business_outcome='settlement_executed';
@@ -93,7 +100,13 @@ for(const n of networks){
   },remaining(300000));
   const row={network:n.name,ok:attempt.ok,result:attempt.result||null,error:attempt.ok?null:String(attempt.stderr).slice(-1200)};
   out.attempts.push(row);
-  if(!attempt.ok || attempt.result?.ok===false) out.ok=false;
+  if(!attempt.ok || attempt.result?.ok===false){
+    if(attempt.result?.reason==='scout_external_transient'){
+      out.transient_errors.push({stage:'claim_scan',network:n.name,detail:attempt.result?.error||'temporary TaskMarket discovery failure'});
+    }else{
+      out.ok=false;
+    }
+  }
   if(attempt.result?.external_effect===true){
     out.external_effect=true;
     out.business_outcome='exclusive_claim_delivered';
@@ -108,6 +121,8 @@ for(const n of networks){
     break;
   }
 }
-if(!out.external_effect) out.business_outcome='no_safe_zero_stake_claim_available';
+if(!out.external_effect){
+  out.business_outcome=out.transient_errors.length ? 'market_temporarily_unavailable_retry_next_cycle' : 'no_safe_zero_stake_claim_available';
+}
 process.stdout.write(JSON.stringify(out,null,2)+'\n');
 if(!out.ok) process.exitCode=1;
