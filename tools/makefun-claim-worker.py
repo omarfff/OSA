@@ -7,12 +7,13 @@ No sandbox/test route is accepted. A tax-status declaration is never guessed:
 OSA_MAKEFUN_US_PERSON must already be explicitly configured to yes or no.
 """
 from __future__ import annotations
-import argparse, glob, json, os, re, stat, subprocess, sys, time
+import argparse, glob, json, os, re, stat, subprocess, sys, time, urllib.request, urllib.error
 from pathlib import Path
 from typing import Any
 
 ROOT=Path(os.getenv("OSA_MAKEFUN_WORKSPACE","/opt/osa/workspace/revenue/makefun"))
 ORIGIN="https://make.fun"
+CANONICAL_INGEST="https://pkctqxeydfuiupadaoov.supabase.co/functions/v1/osa-makefun-settlement-ingest"
 UUID_RE=re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 def run(args:list[str],timeout:int=120)->subprocess.CompletedProcess:
@@ -70,6 +71,39 @@ def find_scalar(x:Any,names:set[str]):
                 if k.lower() in names and v not in (None,"",[],{}): return v
     return None
 
+def claim_tx(x:Any):
+    if isinstance(x,dict):
+        onchain=x.get("onchain")
+        if isinstance(onchain,dict):
+            txs=onchain.get("txs")
+            if isinstance(txs,dict) and txs.get("claim"):
+                return str(txs.get("claim"))
+        payout=x.get("payout")
+        if isinstance(payout,dict):
+            for k in ("tx_ref","transaction_signature","settlement_tx","signature"):
+                if payout.get(k): return str(payout.get(k))
+    return find_scalar(x,{"tx_ref","transaction_signature","settlement_tx"})
+
+def register_canonical(submission_id:str,tx:str)->dict:
+    if not tx: return {"ok":False,"reason":"settlement_tx_missing"}
+    payload=json.dumps({"submission_id":submission_id,"settlement_tx":tx}).encode()
+    last=""
+    for attempt in range(4):
+        try:
+            req=urllib.request.Request(CANONICAL_INGEST,data=payload,headers={"content-type":"application/json"},method="POST")
+            with urllib.request.urlopen(req,timeout=25) as resp:
+                body=json.loads(resp.read().decode() or "{}")
+                return {"ok":200<=resp.status<300,"status":resp.status,"body":body}
+        except urllib.error.HTTPError as e:
+            last=(e.read().decode(errors="replace") or str(e))[-1200:]
+            if e.code==409 and attempt<3:
+                time.sleep(2*(attempt+1)); continue
+            return {"ok":False,"status":e.code,"error":last}
+        except Exception as e:
+            last=str(e)
+            if attempt<3: time.sleep(2*(attempt+1)); continue
+    return {"ok":False,"status":0,"error":last}
+
 def status(cli:Path,submission_id:str)->dict:
     cp=run(["node",str(cli),"status","--submission",submission_id,"--json"],90)
     body=parse_json(cp.stdout)
@@ -86,8 +120,9 @@ def main()->int:
     cli=newest_cli()
     before=status(cli,args.submission_id)
     ids=claim_ids(before)
-    paid=bool(find_scalar(before,{"paid","walletpaid","prizespaid","settled","claimed"}))
-    tx=find_scalar(before,{"transaction_signature","signature","tx_signature","settlement_tx","settlementtx","transaction"})
+    payout=before.get("payout") if isinstance(before,dict) else None
+    tx=claim_tx(before)
+    paid=bool(tx) or (isinstance(payout,dict) and str(payout.get("status") or "").lower() in {"paid","settled","claimed","complete","completed"})
     amount=find_scalar(before,{"amount_usd","reward_usd","payout_usd","prize_usd","amount"})
     out={
       "ok":True,"platform":"make.fun","environment":"mainnet","sandbox":False,"test":False,
@@ -96,6 +131,8 @@ def main()->int:
       "claim_attempted":False,"claim_succeeded":False,"owner_action_required":False
     }
     if paid:
+        out["canonical_tracking"]=register_canonical(args.submission_id,str(tx or ""))
+        out["canonical_tracking_registered"]=bool(out["canonical_tracking"].get("ok"))
         print(json.dumps(out,separators=(",",":"))); return 0
     if not ids:
         print(json.dumps(out,separators=(",",":"))); return 0
@@ -126,12 +163,16 @@ def main()->int:
             break
     time.sleep(2)
     after=status(cli,args.submission_id)
-    tx2=find_scalar(after,{"transaction_signature","signature","tx_signature","settlement_tx","settlementtx","transaction"})
-    paid2=bool(find_scalar(after,{"paid","walletpaid","prizespaid","settled","claimed"}))
+    tx2=claim_tx(after)
+    payout2=after.get("payout") if isinstance(after,dict) else None
+    paid2=bool(tx2) or (isinstance(payout2,dict) and str(payout2.get("status") or "").lower() in {"paid","settled","claimed","complete","completed"})
     amount2=find_scalar(after,{"amount_usd","reward_usd","payout_usd","prize_usd","amount"})
     out.update(claim_results=claims,claim_succeeded=paid2 or bool(tx2),
                paid_observed=paid2,settlement_tx=tx2 or tx,amount_observed=amount2 or amount,
                remaining_claim_ids=claim_ids(after))
+    if out.get("settlement_tx"):
+        out["canonical_tracking"]=register_canonical(args.submission_id,str(out["settlement_tx"]))
+        out["canonical_tracking_registered"]=bool(out["canonical_tracking"].get("ok"))
     print(json.dumps(out,separators=(",",":")))
     return 0 if out["claim_succeeded"] or not out.get("claim_error") else 2
 
