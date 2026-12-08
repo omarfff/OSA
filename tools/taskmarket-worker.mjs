@@ -59,9 +59,11 @@ function unwrapTask(value) {
   return value.task && typeof value.task === 'object' ? value.task : value;
 }
 
-function workerSubmitAction(task) {
+function workerEntryAction(task) {
   const actions = Array.isArray(task?.pendingActions) ? task.pendingActions : [];
-  return actions.find((x) => x?.role === 'worker' && String(x?.action || '') === 'submit') || null;
+  const mode = String(task?.mode || '');
+  const wanted = mode === 'claim' ? ['claim', 'submit'] : ['submit'];
+  return actions.find((x) => x?.role === 'worker' && wanted.includes(String(x?.action || ''))) || null;
 }
 
 function numberOrZero(value) {
@@ -80,13 +82,14 @@ const MULTI_FILE_REQUIRED = /(?:\b(?:two|2|multiple)\s+(?:separate\s+)?files\b|\
 
 export function staticEligibility(task, { allowPaidEntry = false } = {}) {
   const description = clean(task?.description, 12000);
-  const action = workerSubmitAction(task);
+  const mode = String(task?.mode || '');
+  const action = workerEntryAction(task);
   const reasons = [];
-  if (String(task?.mode || '') !== 'bounty') reasons.push('not_bounty');
+  if (!['bounty','claim'].includes(mode)) reasons.push('unsupported_mode');
   if (String(task?.status || '') !== 'open') reasons.push('not_open');
   if (task?.submissionWindowOpen === false) reasons.push('submission_window_closed');
   if (task?.zero_spend_entry !== true && !allowPaidEntry) reasons.push('not_verified_zero_spend');
-  if (!action) reasons.push('no_worker_submit_action');
+  if (!action) reasons.push(mode === 'claim' ? 'no_worker_claim_or_submit_action' : 'no_worker_submit_action');
   if (action?.requiresPayment === true || numberOrZero(action?.paymentAmount) > 0) reasons.push('worker_action_requires_payment');
   if (task?.stakeRequired === true || numberOrZero(task?.stakeBps) > 0) reasons.push('stake_required');
   if (Array.isArray(task?.identity) && task.identity.length) reasons.push('identity_gate');
@@ -281,6 +284,11 @@ async function currentSubmissions(taskId, wallet) {
   const haystack = JSON.stringify(parsed || out.stdout).toLowerCase();
   const already = wallet ? haystack.includes(String(wallet).toLowerCase()) : false;
   return { ok: true, already, parsed, raw: parsed ? null : clean(out.stdout, 3000) };
+}
+
+async function releaseClaim(taskId) {
+  const out = await runTaskmarket(['task', 'release', taskId]);
+  return { ok: out.ok, stdout: clean(out.stdout, 3000), stderr: clean(out.stderr, 3000) };
 }
 
 async function liveTask(taskId) {
@@ -498,9 +506,53 @@ export async function runWorker({
       continue;
     }
 
+    const isClaim = String(merged.mode || '') === 'claim';
+    if (dryRunOnly && isClaim) {
+      return {
+        ok: true,
+        external_effect: false,
+        dry_run_only: true,
+        platform: 'TaskMarket',
+        network: NETWORK,
+        mode: 'claim',
+        task_id: candidate.id,
+        reference_code: candidate.referenceCode || merged.referenceCode || null,
+        reward_usd: candidate.net_reward_usd,
+        first_cash_priority: true,
+        considered,
+      };
+    }
+
+    let claimAcquired = false;
+    if (isClaim) {
+      // Official Claim mode is exclusive: claim before doing substantial work.
+      // We only reach this branch after zero-stake/zero-payment/capability gates pass.
+      const claimed = await runTaskmarket(['task', 'claim', candidate.id]);
+      if (!claimed.ok || paymentRisk(parseJsonLoose(claimed.stdout) || claimed.stdout)) {
+        considered[considered.length - 1].reasons.push('taskmarket_claim_failed_or_payment_signal');
+        continue;
+      }
+      const claimedLive = await liveTask(candidate.id);
+      const claimedBy = String(claimedLive?.task?.claimedBy || '').toLowerCase();
+      if (!claimedLive.ok || claimedBy !== String(wallet).toLowerCase()
+          || !['claimed','pending_approval'].includes(String(claimedLive.task?.status || ''))) {
+        return { ok: false, reason: 'claim_not_verified_after_write', task_id: candidate.id, external_effect_uncertain: true };
+      }
+      Object.assign(merged, claimedLive.task);
+      claimAcquired = true;
+      considered[considered.length - 1].claim_acquired = true;
+    }
+
     const built = await buildArtifact(merged);
     if (!built.ok) {
       considered[considered.length - 1].reasons.push(built.reason);
+      if (claimAcquired) {
+        const released = await releaseClaim(candidate.id);
+        considered[considered.length - 1].claim_released = released.ok;
+        if (!released.ok) {
+          return { ok:false, reason:'claim_build_failed_and_release_failed', task_id:candidate.id, detail:released.stderr };
+        }
+      }
       continue;
     }
 
@@ -529,6 +581,11 @@ export async function runWorker({
       const dryParsed = parseJsonLoose(dry.stdout);
       if (!dry.ok || (!paidEntry && paymentRisk(dryParsed || dry.stdout))) {
         considered[considered.length - 1].reasons.push(!dry.ok ? 'taskmarket_dry_run_failed' : 'unexpected_payment_on_zero_spend_entry');
+        if (claimAcquired) {
+          const released = await releaseClaim(candidate.id);
+          considered[considered.length - 1].claim_released = released.ok;
+          if (!released.ok) return {ok:false,reason:'claim_dry_run_failed_and_release_failed',task_id:candidate.id};
+        }
         continue;
       }
 
@@ -539,6 +596,7 @@ export async function runWorker({
           dry_run_only: true,
           platform: 'TaskMarket',
           network: NETWORK,
+          mode: String(merged.mode || candidate.mode || 'bounty'),
           task_id: candidate.id,
           reference_code: candidate.referenceCode || merged.referenceCode || null,
           reward_usd: candidate.net_reward_usd,
@@ -557,6 +615,7 @@ export async function runWorker({
       const preSubmit = await liveTask(candidate.id);
       if (!preSubmit.ok) {
         considered[considered.length - 1].reasons.push('pre_submit_refresh_failed');
+        if (claimAcquired) await releaseClaim(candidate.id);
         continue;
       }
       const refreshed = {
@@ -567,6 +626,7 @@ export async function runWorker({
       const refreshedGate = staticEligibility(refreshed,{allowPaidEntry});
       if (!refreshedGate.eligible) {
         considered[considered.length - 1].reasons.push('pre_submit_gate_changed', ...refreshedGate.reasons);
+        if (claimAcquired) await releaseClaim(candidate.id);
         continue;
       }
 
@@ -576,6 +636,11 @@ export async function runWorker({
       const submitted = await runTaskmarket(['task', 'submit', candidate.id, '--file', artifactPath],{env:taskEnv});
       if (!submitted.ok) {
         considered[considered.length - 1].reasons.push('taskmarket_submit_failed');
+        if (claimAcquired) {
+          const released=await releaseClaim(candidate.id);
+          considered[considered.length - 1].claim_released=released.ok;
+          if(!released.ok) return {ok:false,reason:'claim_submit_failed_and_release_failed',task_id:candidate.id};
+        }
         continue;
       }
       const submitParsed = parseJsonLoose(submitted.stdout);
@@ -596,6 +661,7 @@ export async function runWorker({
         external_verified: true,
         platform: 'TaskMarket',
         network: NETWORK,
+        mode: String(merged.mode || candidate.mode || 'bounty'),
         task_id: candidate.id,
         reference_code: candidate.referenceCode || merged.referenceCode || null,
         submission_id: verified.submission_id,
