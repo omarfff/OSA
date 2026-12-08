@@ -18,6 +18,7 @@ export async function loadFabric(file = DEFAULT_MANIFEST) {
     if (!Array.isArray(agent.command) || agent.command.length < 2) throw new Error(`invalid_agent_command:${agent.id}`);
     if (!['read_only', 'draft', 'write', 'financial'].includes(agent.access)) throw new Error(`invalid_agent_access:${agent.id}`);
     if (!['none', 'one_public_url', 'passthrough'].includes(agent.args)) throw new Error(`invalid_agent_args:${agent.id}`);
+    if (agent.timeout_ms != null && (!Number.isFinite(Number(agent.timeout_ms)) || Number(agent.timeout_ms) < 1000 || Number(agent.timeout_ms) > 600000)) throw new Error(`invalid_agent_timeout:${agent.id}`);
   }
   return raw;
 }
@@ -208,7 +209,7 @@ async function main() {
     const agent = fabric.agents.find((x) => x.id === id);
     if (!agent) throw new Error(`unknown_agent:${id || ''}`);
     const result = await runAgent(agent, args, {
-      timeoutMs: fabric.policy?.default_timeout_ms,
+      timeoutMs: agent.timeout_ms ?? fabric.policy?.default_timeout_ms,
       maxOutputBytes: fabric.policy?.max_output_bytes,
     });
     console.log(JSON.stringify(result, null, 2));
