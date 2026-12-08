@@ -110,6 +110,32 @@ def env_bool(name: str, default: bool = False) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def gh_cli_bridge_default() -> bool:
+    """Use the existing authenticated gh session without extracting its token.
+
+    An explicit GH_CLI_BRIDGE_ENABLED value always wins. Otherwise the bridge
+    opens only when the configured gh binary exists and 'gh auth status'
+    succeeds in this exact runtime environment.
+    """
+    explicit = os.getenv("GH_CLI_BRIDGE_ENABLED")
+    if explicit is not None:
+        return explicit.strip().lower() in {"1", "true", "yes", "on"}
+    binary = os.getenv("GH_BINARY", "/usr/bin/gh")
+    try:
+        if not Path(binary).is_file():
+            return False
+        cp = subprocess.run(
+            [binary, "auth", "status"],
+            text=True,
+            capture_output=True,
+            timeout=15,
+            env=os.environ.copy(),
+        )
+        return cp.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def env_int(name: str, default: int) -> int:
     try:
         return int(os.getenv(name, str(default)))
@@ -148,7 +174,7 @@ class Settings:
     approval_dir: Path = field(default_factory=lambda: Path(os.getenv("APPROVAL_DIR", "/var/lib/osa-bounty-hunter/approvals")))
 
     github_token: str = field(default_factory=lambda: os.getenv("GITHUB_TOKEN", "").strip())
-    github_cli_bridge: bool = field(default_factory=lambda: env_bool("GH_CLI_BRIDGE_ENABLED", False))
+    github_cli_bridge: bool = field(default_factory=gh_cli_bridge_default)
     github_discovery_enabled: bool = field(default_factory=lambda: env_bool("GITHUB_DISCOVERY_ENABLED", False))
     gh_binary: str = field(default_factory=lambda: os.getenv("GH_BINARY", "/usr/bin/gh"))
     github_api_version: str = field(default_factory=lambda: os.getenv("GITHUB_API_VERSION", "2026-03-10"))
@@ -1259,6 +1285,7 @@ class BountyHunter:
             "recent_attempts": recent_attempts,
             "recent_preparations": recent_preparations,
             "authenticated_write_available": bool(self.s.github_token or self.s.github_cli_bridge),
+            "github_auth_source": "token" if self.s.github_token else ("gh_cli" if self.s.github_cli_bridge else "none"),
             "auto_attempt": self.s.auto_attempt,
         }
 
