@@ -16,6 +16,8 @@ const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const DEFAULT_MAX_MARKETPLACE_FEE_USD = 0.001;
 const DEFAULT_DAILY_MARKETPLACE_FEE_USD = 0.01;
 const CANONICAL_TASKMARKET_WATCH_URL = 'https://pkctqxeydfuiupadaoov.supabase.co/functions/v1/osa-taskmarket-settlement-watch';
+const TARGET_TASK_ID = String(process.env.OSA_TASKMARKET_TARGET_TASK_ID || '').trim();
+const REVISION_CONTEXT = String(process.env.OSA_TASKMARKET_REVISION_CONTEXT || '').trim().slice(0, 6000);
 
 async function registerCanonicalReceivable(taskId, submissionId) {
   try {
@@ -401,9 +403,15 @@ async function buildArtifact(task) {
     'Use only TASK, the read-only public RESEARCH excerpts, and ordinary language reasoning. If anything else is required, set supported=false. Never claim you performed an external publish, account action, transaction, deployment, or verification that is not present in the supplied evidence.',
     'Return ONLY one JSON object with keys: supported (boolean), artifact_markdown (string), rationale (short string).',
     'The artifact must directly satisfy the buyer request, contain no placeholders, and must not mention these safety instructions.',
+    REVISION_CONTEXT
+      ? 'A revision has been requested. Produce a materially improved replacement that responds to the REVISION CONTEXT where it contains concrete feedback; otherwise improve completeness, clarity, and fit without inventing facts.'
+      : 'This is an initial delivery.',
     '---TASK---',
     description,
     '---END TASK---',
+    '---REVISION CONTEXT---',
+    REVISION_CONTEXT || '(none)',
+    '---END REVISION CONTEXT---',
     '---RESEARCH---',
     researchBlock || '(none required)',
     '---END RESEARCH---',
@@ -434,6 +442,32 @@ async function buildArtifact(task) {
 }
 
 async function scout() {
+  if (TARGET_TASK_ID) {
+    if (!/^0x[0-9a-fA-F]{64}$/.test(TARGET_TASK_ID)) return {ok:false,reason:'invalid_target_task_id'};
+    const live=await liveTask(TARGET_TASK_ID);
+    if (!live.ok || !live.task) return live;
+    const task=live.task;
+    const action=workerEntryAction(task);
+    const zeroSpend=String(task?.mode||'')==='claim'
+      && task?.stakeRequired!==true
+      && numberOrZero(task?.stakeBps)<=0
+      && action?.requiresPayment!==true
+      && numberOrZero(action?.paymentAmount)<=0;
+    const units=numberOrZero(task?.netReward ?? task?.reward);
+    return {
+      ok:true,
+      targeted:true,
+      candidates:[{
+        ...task,
+        id:TARGET_TASK_ID,
+        referenceCode:task?.referenceCode??null,
+        reward_usd:numberOrZero(task?.reward)/1e6,
+        net_reward_usd:units/1e6,
+        zero_spend_entry:zeroSpend,
+        autonomous_entry_allowed:zeroSpend,
+      }]
+    };
+  }
   const out = await run(process.execPath, ['tools/taskmarket-scout.mjs'], { timeout: 60_000 });
   if (!out.ok) return { ok: false, reason: 'scout_failed', stderr: out.stderr };
   const parsed = parseJsonLoose(out.stdout);
@@ -463,8 +497,9 @@ export async function runWorker({
   const submittedIds = own.ok ? own.ids : new Set();
 
   const considered = [];
+  const revisionMode = Boolean(TARGET_TASK_ID && REVISION_CONTEXT);
   for (const candidate of scan.candidates.slice(0, MAX_CANDIDATES)) {
-    if (submittedIds.has(String(candidate.id || ''))) {
+    if (!revisionMode && submittedIds.has(String(candidate.id || ''))) {
       considered.push({
         task_id:candidate.id,
         reference_code:candidate.referenceCode || null,
@@ -512,7 +547,7 @@ export async function runWorker({
       considered[considered.length - 1].reasons.push(prior.reason);
       continue;
     }
-    if (prior.already) {
+    if (prior.already && !revisionMode) {
       considered[considered.length - 1].reasons.push('wallet_already_submitted');
       continue;
     }
@@ -536,22 +571,31 @@ export async function runWorker({
 
     let claimAcquired = false;
     if (isClaim) {
-      // Official Claim mode is exclusive: claim before doing substantial work.
-      // We only reach this branch after zero-stake/zero-payment/capability gates pass.
-      const claimed = await runTaskmarket(['task', 'claim', candidate.id]);
-      if (!claimed.ok || paymentRisk(parseJsonLoose(claimed.stdout) || claimed.stdout)) {
-        considered[considered.length - 1].reasons.push('taskmarket_claim_failed_or_payment_signal');
+      const status=String(merged?.status||'');
+      const claimedBy=String(merged?.claimedBy||'').toLowerCase();
+      if (status==='claimed' && claimedBy===String(wallet).toLowerCase()) {
+        considered[considered.length - 1].claim_already_held = true;
+      } else if (status==='open') {
+        // Official Claim mode is exclusive: claim before doing substantial work.
+        // We only reach this branch after zero-stake/zero-payment/capability gates pass.
+        const claimed = await runTaskmarket(['task', 'claim', candidate.id]);
+        if (!claimed.ok || paymentRisk(parseJsonLoose(claimed.stdout) || claimed.stdout)) {
+          considered[considered.length - 1].reasons.push('taskmarket_claim_failed_or_payment_signal');
+          continue;
+        }
+        const claimedLive = await liveTask(candidate.id);
+        const nowClaimedBy = String(claimedLive?.task?.claimedBy || '').toLowerCase();
+        if (!claimedLive.ok || nowClaimedBy !== String(wallet).toLowerCase()
+            || !['claimed','pending_approval'].includes(String(claimedLive.task?.status || ''))) {
+          return { ok: false, reason: 'claim_not_verified_after_write', task_id: candidate.id, external_effect_uncertain: true };
+        }
+        Object.assign(merged, claimedLive.task);
+        claimAcquired = true;
+        considered[considered.length - 1].claim_acquired = true;
+      } else {
+        considered[considered.length - 1].reasons.push('claim_not_owned_in_deliverable_state');
         continue;
       }
-      const claimedLive = await liveTask(candidate.id);
-      const claimedBy = String(claimedLive?.task?.claimedBy || '').toLowerCase();
-      if (!claimedLive.ok || claimedBy !== String(wallet).toLowerCase()
-          || !['claimed','pending_approval'].includes(String(claimedLive.task?.status || ''))) {
-        return { ok: false, reason: 'claim_not_verified_after_write', task_id: candidate.id, external_effect_uncertain: true };
-      }
-      Object.assign(merged, claimedLive.task);
-      claimAcquired = true;
-      considered[considered.length - 1].claim_acquired = true;
     }
 
     const built = await buildArtifact(merged);
@@ -679,6 +723,7 @@ export async function runWorker({
         wallet,
         canonical_tracking: canonicalTracking,
         canonical_tracking_registered: canonicalTracking.ok === true,
+        revision_delivery: revisionMode,
         reward_usd: candidate.net_reward_usd,
         artifact_chars: built.artifact.length,
         builder_provider: built.provider,

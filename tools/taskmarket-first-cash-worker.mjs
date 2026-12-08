@@ -37,6 +37,36 @@ if(Array.isArray(lifecycle.result?.settled) && lifecycle.result.settled.length){
   process.exit(out.ok?0:1);
 }
 
+// A revision request is an existing receivable at risk; service it before
+// opening new work. TaskMarket gives the worker a resubmit deadline.
+const revisions=Array.isArray(lifecycle.result?.revision_required)?lifecycle.result.revision_required:[];
+if(revisions.length){
+  const rev=revisions.find((x)=>x?.task_id && x?.action?.requiresPayment!==true) || revisions.find((x)=>x?.task_id);
+  if(rev?.task_id){
+    const chain=rev.network==='tempo'?'4217':'8453';
+    const attempt=await run('tools/taskmarket-worker.mjs',{
+      OSA_AGENT_ALLOW_WRITE:'1',
+      OSA_TASKMARKET_WORKER_DRY_RUN:'0',
+      OSA_TASKMARKET_NETWORK:rev.network||'base',
+      OSA_TASKMARKET_CHAIN_ID:chain,
+      OSA_TASKMARKET_TARGET_TASK_ID:rev.task_id,
+      OSA_TASKMARKET_REVISION_CONTEXT:JSON.stringify(rev.revision_context||rev),
+    },360000);
+    out.revision_attempt={network:rev.network,task_id:rev.task_id,due_at:rev.due_at||null,ok:attempt.ok,result:attempt.result||null,error:attempt.ok?null:String(attempt.stderr).slice(-1200)};
+    if(attempt.result?.external_effect===true){
+      out.external_effect=true;
+      out.business_outcome='revision_resubmitted';
+      process.stdout.write(JSON.stringify(out,null,2)+'\n');
+      process.exit(attempt.ok?0:1);
+    }
+    out.ok=false;
+    out.business_outcome='revision_blocked';
+    out.owner_action_required=true;
+    process.stdout.write(JSON.stringify(out,null,2)+'\n');
+    process.exit(1);
+  }
+}
+
 const networks=[
   {name:'base',chain:'8453'},
   {name:'tempo',chain:'4217'},
