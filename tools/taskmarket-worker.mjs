@@ -469,7 +469,12 @@ async function scout() {
     };
   }
   const out = await run(process.execPath, ['tools/taskmarket-scout.mjs'], { timeout: 60_000 });
-  if (!out.ok) return { ok: false, reason: 'scout_failed', stderr: out.stderr };
+  if (!out.ok) {
+    const parsedFailure = parseJsonLoose(out.stdout);
+    const detail = clean(parsedFailure?.error || out.stderr || out.stdout, 1200);
+    const transient = /timeout|timed out|aborted|fetch|econn|enet|http[_ -]?(?:429|5\d\d)|temporar|rate limit/i.test(detail);
+    return { ok: false, reason: transient ? 'scout_external_transient' : 'scout_failed', error: detail || null, stderr: clean(out.stderr,1200) };
+  }
   const parsed = parseJsonLoose(out.stdout);
   if (!parsed?.ok || !Array.isArray(parsed.candidates)) return { ok: false, reason: 'scout_unparseable' };
   return parsed;
