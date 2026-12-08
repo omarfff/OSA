@@ -184,6 +184,23 @@ begin
     );
   end if;
 
+  -- Respect the cooldown established by the last completed verification.
+  -- This guard runs before any new watcher insert, so repeated CEO/manual calls
+  -- cannot collide on the 20-minute idempotency bucket.
+  if nullif(t.evidence->>'external_wait_until','') is not null
+     and (t.evidence->>'external_wait_until')::timestamptz > now()
+     and nullif(t.evidence->>'submission_watch_last_vps_task_id','') is not null then
+    return jsonb_build_object(
+      'state','waiting_for_next_check',
+      'submission_id',submission_id,
+      'submission_found',coalesce((t.evidence->>'submission_found')::boolean,false),
+      'accepted',coalesce((t.evidence->>'submission_accepted')::boolean,false),
+      'rejected',coalesce((t.evidence->>'submission_rejected')::boolean,false),
+      'next_check_at',t.evidence->>'external_wait_until',
+      'revenue_counted',false
+    );
+  end if;
+
   -- Reuse any watcher already created for this submission in the last 20m.
   select q.id into watch_id
   from public.osa_vps_tasks q
