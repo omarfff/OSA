@@ -352,7 +352,7 @@ async function buildArtifact(task) {
   ].join('\n');
   const env = {
     ...process.env,
-    OSA_AI_PROVIDER_ORDER_OVERRIDE: process.env.OSA_TASKMARKET_AI_PROVIDER_ORDER || 'ollama,gemini',
+    OSA_AI_PROVIDER_ORDER_OVERRIDE: process.env.OSA_TASKMARKET_AI_PROVIDER_ORDER || 'gemini,ollama',
     OSA_AI_MAX_OUTPUT_TOKENS_OVERRIDE: process.env.OSA_TASKMARKET_AI_MAX_OUTPUT_TOKENS || '900',
     OSA_AI_PROVIDER_TIMEOUT_MS: process.env.OSA_TASKMARKET_AI_TIMEOUT_MS || '60000',
   };
