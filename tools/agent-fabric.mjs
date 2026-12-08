@@ -128,17 +128,35 @@ export function planForGoal(goal, agents) {
     }
   };
 
-  const explicitPaidMarket = /taskmarket|basedagents|funded task|paid task|first dollar|microtask|base mainnet|usdc task|x402 task|zero[- ]spend|best revenue path|monetizable opportunit|revenue pipeline|advance verified revenue|time-to-cash/.test(text);
+  const taskmarketWork = /taskmarket|basedagents|base mainnet|usdc task|x402 task|zero[- ]spend|revenue\.market\.taskmarket/.test(text);
   const makefunWork = /make\.fun|makefun|revenue\.market\.makefun/.test(text);
+  const githubBountyWork = /github\s*\/\s*algora|github.*bounty|algora|revenue\.market\.github_algora/.test(text);
+  const superteamWork = /superteam|revenue\.market\.superteam/.test(text);
+  const specificPaidMarket = taskmarketWork || makefunWork || githubBountyWork || superteamWork;
+  const genericPaidMarket = /funded task|paid task|first dollar|microtask|best revenue path|monetizable opportunit|revenue pipeline|advance verified revenue|time-to-cash|worldwide paid/.test(text) && !specificPaidMarket;
+  const explicitPaidMarket = specificPaidMarket || genericPaidMarket;
   const settlementCheck = /payment|settlement|payout|wallet|revenue truth|canonical revenue|paid\b/.test(text);
   const prospectWork = /lead|prospect|outreach|buyer|sales|mcp|endpoint|conversion/.test(text);
+
+  if (taskmarketWork) {
+    add('taskmarket-scout', 'read official Base Mainnet funded task state directly; rank executable work before execution');
+    add('taskmarket-worker', 'submit at most one verified TaskMarket bounty after capability and payment gates pass');
+  }
 
   if (makefunWork) {
     add('makefun-scout', 'read official make.fun competitions and rank zero-fee executable bounties');
     add('makefun-auto-worker', 'select, build and submit at most one truthful zero-fee make.fun entry using a real multi-turn transcript and the existing account');
   }
 
-  if (explicitPaidMarket) {
+  if (githubBountyWork) {
+    add('github-bounty-worker', 'run the tested GitHub/Algora bounty hunter and create one external attempt only when authenticated write access and a verified preparation both exist');
+  }
+
+  if (superteamWork) {
+    add('superteam-revenue-worker', 'discover official agent-eligible Superteam work and submit only when a protected existing agent credential and a verified self-contained deliverable are available');
+  }
+
+  if (genericPaidMarket) {
     add('taskmarket-scout', 'read official Base Mainnet funded task state directly; rank executable work before any LLM interpretation');
     add('makefun-scout', 'read official make.fun competitions and rank zero-fee coding bounties before committing build time');
     add('makefun-auto-worker', 'attempt one current zero-fee make.fun opportunity end-to-end without manual slug handoff');
@@ -174,7 +192,7 @@ export function planForGoal(goal, agents) {
     add('self-healing-engineer', 'diagnose the root cause, patch in an isolated worktree, run deterministic verification, and push only verified repairs');
   }
 
-  if (/bounty|superteam|algora|laborx|layer3|marketplace|worldwide paid|مهمة|باونتي|مكاف|سوق/.test(text)) {
+  if (!specificPaidMarket && /bounty|superteam|algora|laborx|layer3|marketplace|worldwide paid|مهمة|باونتي|مكاف|سوق/.test(text)) {
     add('makefun-scout', 'rank live make.fun coding competitions, preferring zero-fee entry');
     add('github-bounty-worker', 'attempt a tested GitHub/Algora bounty only when the authenticated write gate is valid');
     add('browser-market-scout', 'read public marketplace pages through the hardened Chromium runtime without account actions');
@@ -183,7 +201,7 @@ export function planForGoal(goal, agents) {
     }
   }
 
-  if (/bounty|superteam|مهمة|باونتي|مكاف/.test(text)) {
+  if (superteamWork || (!specificPaidMarket && /bounty|superteam|مهمة|باونتي|مكاف/.test(text))) {
     add('superteam-builder', 'prepare a focused bounty artifact');
     add('superteam-submitter', 'submit only after write gate and platform prerequisites are satisfied');
   }
