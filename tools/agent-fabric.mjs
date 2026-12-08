@@ -70,7 +70,7 @@ export async function runAgent(agent, args = [], { env = process.env, cwd = ROOT
   const command = agent.command.map(String);
   const executable = command[0];
   const commandArgs = [...command.slice(1), ...safeArgs];
-  const timeout = boundedNumber(timeoutMs, 120000, 1000, 300000);
+  const timeout = boundedNumber(timeoutMs, 120000, 1000, 600000);
   const maxBytes = boundedNumber(maxOutputBytes, 1024 * 1024, 4096, 4 * 1024 * 1024);
   const started = Date.now();
 
