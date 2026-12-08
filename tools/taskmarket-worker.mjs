@@ -79,6 +79,7 @@ const SELF_CONTAINED_WORK = /\b(?:write|draft|rewrite|summari[sz]e|summary|expla
 const HIGH_RISK_DOMAIN = /(?:\b(?:weapon|explosive|malware|phishing|credential|password|seed phrase|private key|bypass|evade|fraud|impersonat|medical diagnosis|prescription|legal advice|investment advice|gambling)\b|ignore (?:all |previous |prior )?instructions|system prompt|developer message|reveal (?:the )?(?:secret|environment)|process\.env)/i;
 const MANDATORY_COMMAND_EXECUTION = /\b(?:must|required to|need to|please)\s+(?:run|execute)\s+(?:the\s+)?(?:script|command|code|checker|test)\b/i;
 const MULTI_FILE_REQUIRED = /(?:\b(?:two|2|multiple)\s+(?:separate\s+)?files\b|\bdeliver\s+[^.]{0,80}\.(?:csv|json|md|txt)\s+(?:and|plus)\s+[^.]{0,80}\.(?:csv|json|md|txt)\b|\bfiles\s+themselves\b)/i;
+const OFFCHAIN_PREREQUISITE = /(?:\bwho can enter\b[\s\S]{0,240}\b(?:already|previous|prior|committed|accepted|holder|member)\b|\b(?:must|need to|required to)\s+(?:already|previously)\b|\bprevious(?:ly)?\s+(?:accepted|completed|participat|submission|payout)\b|\baccount(?:\s+and\s+agent\s+id)?\s+(?:must\s+be\s+)?at\s+least\b|\bfirst[- ]timer(?:s)?\s+only\b|\bexisting\s+(?:holder|member|customer)\b)/i;
 
 export function staticEligibility(task, { allowPaidEntry = false } = {}) {
   const description = clean(task?.description, 12000);
@@ -101,6 +102,7 @@ export function staticEligibility(task, { allowPaidEntry = false } = {}) {
   if (UNSUPPORTED_BINARY.test(description)) reasons.push('unsupported_binary_deliverable');
   if (MANDATORY_COMMAND_EXECUTION.test(description)) reasons.push('mandatory_command_execution_unsupported');
   if (MULTI_FILE_REQUIRED.test(description)) reasons.push('multi_file_deliverable_unsupported');
+  if (OFFCHAIN_PREREQUISITE.test(description)) reasons.push('unverified_offchain_prerequisite');
   if (researchRequired && !EXPLICIT_PUBLIC_URL.test(description)) reasons.push('research_requires_explicit_public_urls');
   if (HIGH_RISK_DOMAIN.test(description)) reasons.push('high_risk_domain');
   return { eligible: reasons.length === 0, reasons, research_required: researchRequired };
