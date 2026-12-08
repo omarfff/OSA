@@ -47,14 +47,19 @@ def get_json(path: str) -> dict:
 
 
 def run(cmd: list[str], *, cwd: Path | None = None, timeout: int = 90) -> subprocess.CompletedProcess:
-    return subprocess.run(
+    cp = subprocess.run(
         cmd,
         cwd=str(cwd) if cwd else None,
         text=True,
         capture_output=True,
         timeout=timeout,
-        check=True,
+        check=False,
     )
+    if cp.returncode != 0:
+        detail = ((cp.stderr or "") + "\n" + (cp.stdout or "")).strip()[-6000:]
+        verb = " ".join(str(x) for x in cmd[:3])
+        raise RuntimeError(f"command_failed:{cp.returncode}:{verb}:{detail}")
+    return cp
 
 
 def signer_file() -> Path:
@@ -492,9 +497,8 @@ def build(slug: str, owner_prompt: str) -> dict:
         "--mcp", "none",
         "--effort", "default",
         "--prompt-file", str(prompt_file),
-        "--prompt-origin", "handed-off",
-        "--prompt-via", "OSA CEO standing owner revenue directive",
-        "--gap", "standing-directive=This build was started by OSA's persistent CEO revenue mandate; the exact directive used for this build is included in the prompt file.",
+        "--prompt-origin", "scheduled",
+        "--prompt-via", "OSA autonomous revenue scheduler",
     ]
     dry = run(bundle_base + ["--dry-run"], cwd=repo, timeout=90)
     run(bundle_base, cwd=repo, timeout=90)
