@@ -526,6 +526,30 @@ def build(slug: str, owner_prompt: str) -> dict:
     dry = run(bundle_base + ["--dry-run"], cwd=repo, timeout=90)
     run(bundle_base, cwd=repo, timeout=90)
 
+    # The site's own pre-submit checker is a mandatory gate, not advisory.
+    # This catches provenance, transcript, source-bundle, freshness and
+    # competition-specific intake failures before any external submission.
+    check_cp = run(
+        [
+            "node", str(cli), "check",
+            "--kit", str(kit),
+            "--repo", str(repo),
+            "--commit", sha,
+            "--transcripts", str(bundle_file),
+            "--origin", BASE,
+            "--json",
+        ],
+        cwd=repo,
+        timeout=120,
+    )
+    try:
+        check_report = json.loads(check_cp.stdout)
+    except Exception as exc:
+        raise RuntimeError("makefun_check_unparseable") from exc
+    if check_report.get("ok") is not True:
+        failed = check_report.get("failed")
+        raise RuntimeError("makefun_official_check_failed:" + json.dumps(failed, ensure_ascii=False)[:1600])
+
     return {
         "ok": True,
         "workspace": str(work),
@@ -543,6 +567,8 @@ def build(slug: str, owner_prompt: str) -> dict:
             if m.get("role") == "assistant"
         ),
         "dry_run": (dry.stdout + dry.stderr)[-12000:],
+        "official_check_passed": True,
+        "official_check_failed": check_report.get("failed") or [],
         "competition": {
             "slug": slug,
             "title": detail.get("title"),
