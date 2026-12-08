@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const NETWORK = 'base';
+const NETWORK = String(process.env.OSA_TASKMARKET_NETWORK || 'base').trim().toLowerCase();
 const MAX_CANDIDATES = 16;
 const CLI_TIMEOUT_MS = 45_000;
 const AI_TIMEOUT_MS = 90_000;
