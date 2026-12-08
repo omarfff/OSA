@@ -59,7 +59,33 @@ for(const network of NETWORKS){
   for(const item of items){
     const actions=Array.isArray(item?.actions)?item.actions:[];
     if(String(item?.intent||'')==='revision_requested'){
-      report.revision_required.push({network,task_id:item?.task?.id||null,due_at:item?.dueAt||item?.reminder?.deadline||null});
+      const taskId=String(item?.task?.id||'');
+      const submitAction=actions.find((a)=>String(a?.action||a?.type||'')==='submit')||null;
+      report.revision_required.push({
+        network,
+        task_id:/^0x[0-9a-fA-F]{64}$/.test(taskId)?taskId:null,
+        due_at:item?.dueAt||item?.reminder?.deadline||null,
+        reminder:item?.reminder||null,
+        action:submitAction?{
+          action:submitAction?.action||submitAction?.type||null,
+          availableAfter:submitAction?.availableAfter||null,
+          availableUntil:submitAction?.availableUntil||null,
+          requiresPayment:submitAction?.requiresPayment===true,
+          paymentAmount:submitAction?.paymentAmount??null
+        }:null,
+        revision_context:{
+          intent:item?.intent||null,
+          dueAt:item?.dueAt||null,
+          reminder:item?.reminder||null,
+          summary:item?.summary||item?.message||item?.detail||null,
+          task:{
+            id:item?.task?.id||null,
+            referenceCode:item?.task?.referenceCode||null,
+            title:item?.task?.title||null,
+            description:item?.task?.description||null
+          }
+        }
+      });
       continue;
     }
     for(const a of actions){
