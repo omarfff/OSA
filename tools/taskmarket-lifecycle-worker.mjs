@@ -46,12 +46,14 @@ function workerAward(task){
   return awards.find((a)=>String(a?.workerAddress||'').toLowerCase()===WORKER)||null;
 }
 
-const report={ok:true,external_effect:false,platform:'TaskMarket',environment:'mainnet',sandbox:false,networks:[],settled:[],started_review:[],revision_required:[],skipped:[]};
+const report={ok:true,external_effect:false,transient_external:false,platform:'TaskMarket',environment:'mainnet',sandbox:false,networks:[],settled:[],started_review:[],revision_required:[],skipped:[]};
 
 for(const network of NETWORKS){
   const inbox=await tm(network,['inbox','--actions-only','--limit','100'],INBOX_TIMEOUT_MS);
   if(!inbox.ok){
-    report.ok=false; report.networks.push({network,ok:false,error:String(inbox.stderr).slice(-700)}); continue;
+    report.transient_external=true;
+    report.networks.push({network,ok:false,transient_external:true,error:String(inbox.stderr||inbox.stdout).slice(-700)});
+    continue;
   }
   const data=inbox.parsed?.data || inbox.parsed || {};
   const items=Array.isArray(data?.actions?.items)?data.actions.items:[];
