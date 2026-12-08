@@ -494,7 +494,6 @@ def build(slug: str, owner_prompt: str) -> dict:
         "--prompt-file", str(prompt_file),
         "--prompt-origin", "handed-off",
         "--prompt-via", "OSA CEO standing owner revenue directive",
-        "--gap", "standing-directive=This build was started by OSA's persistent CEO revenue mandate; the exact directive used for this build is included in the prompt file.",
     ]
     dry = run(bundle_base + ["--dry-run"], cwd=repo, timeout=90)
     run(bundle_base, cwd=repo, timeout=90)
