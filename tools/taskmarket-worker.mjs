@@ -87,8 +87,17 @@ export function staticEligibility(task, { allowPaidEntry = false } = {}) {
   const action = workerEntryAction(task);
   const reasons = [];
   if (!['bounty','claim'].includes(mode)) reasons.push('unsupported_mode');
-  if (String(task?.status || '') !== 'open') reasons.push('not_open');
-  if (task?.submissionWindowOpen === false) reasons.push('submission_window_closed');
+  const status = String(task?.status || '');
+  const actionName = String(action?.action || '');
+  if (mode === 'claim') {
+    if (!['open','claimed'].includes(status)) reasons.push('claim_not_open_or_claimed');
+    if (status === 'open' && actionName !== 'claim') reasons.push('claim_action_missing');
+    if (status === 'claimed' && actionName !== 'submit') reasons.push('claimed_submit_action_missing');
+    if (status === 'claimed' && task?.submissionWindowOpen === false) reasons.push('submission_window_closed');
+  } else {
+    if (status !== 'open') reasons.push('not_open');
+    if (task?.submissionWindowOpen === false) reasons.push('submission_window_closed');
+  }
   if (task?.zero_spend_entry !== true && !allowPaidEntry) reasons.push('not_verified_zero_spend');
   if (!action) reasons.push(mode === 'claim' ? 'no_worker_claim_or_submit_action' : 'no_worker_submit_action');
   if (action?.requiresPayment === true || numberOrZero(action?.paymentAmount) > 0) reasons.push('worker_action_requires_payment');
