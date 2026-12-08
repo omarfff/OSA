@@ -113,3 +113,42 @@ test('my-submissions task IDs are normalized into a duplicate guard', () => {
   assert.equal(ids.has('bad'),false);
   assert.equal(ids.size,2);
 });
+
+
+test('static eligibility accepts zero-stake Claim mode before claim and after assignment', () => {
+  const openClaim = staticEligibility(safeTask({
+    mode:'claim',
+    status:'open',
+    zero_spend_entry:true,
+    stakeRequired:false,
+    pendingActions:[{role:'worker',action:'claim',requiresPayment:false,paymentAmount:null}],
+  }));
+  assert.equal(openClaim.eligible,true);
+
+  const assignedClaim = staticEligibility(safeTask({
+    mode:'claim',
+    status:'claimed',
+    zero_spend_entry:true,
+    stakeRequired:false,
+    pendingActions:[{role:'worker',action:'submit',requiresPayment:false,paymentAmount:null}],
+  }));
+  assert.equal(assignedClaim.eligible,true);
+
+  const staked = staticEligibility(safeTask({
+    mode:'claim',
+    zero_spend_entry:false,
+    stakeRequired:true,
+    stakeBps:1000,
+    pendingActions:[{role:'worker',action:'claim',requiresPayment:true,paymentAmount:'100000'}],
+  }));
+  assert.equal(staked.eligible,false);
+  assert.ok(staked.reasons.includes('stake_required'));
+});
+
+test('static eligibility rejects off-chain participation prerequisites that cannot be verified', () => {
+  const gate=staticEligibility(safeTask({
+    description:'Who can enter: a wallet with a pass committed in survey 002. Write a concise report about one prior fire you already judged.'
+  }));
+  assert.equal(gate.eligible,false);
+  assert.ok(gate.reasons.includes('unverified_offchain_prerequisite'));
+});
