@@ -90,7 +90,7 @@
       "access": "write",
       "revenue_impact": "direct",
       "enabled": true,
-      "timeout_ms": 540000
+      "timeout_ms": 250000
     },
     {
       "id": "makefun-worker",
@@ -104,7 +104,8 @@
       "args": "passthrough",
       "access": "write",
       "revenue_impact": "direct",
-      "enabled": true
+      "enabled": true,
+      "timeout_ms": 240000
     },
     {
       "id": "revenue-scout",
