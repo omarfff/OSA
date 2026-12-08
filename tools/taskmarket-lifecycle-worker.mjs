@@ -7,6 +7,7 @@ const NETWORKS = String(process.env.OSA_TASKMARKET_LIFECYCLE_NETWORKS || 'base,t
   .split(',').map((x)=>x.trim()).filter(Boolean);
 const WORKER = String(process.env.OSA_TASKMARKET_WORKER_ADDRESS || '0xCf69718F06dED1e7fEE613d34c3b495389bDAED6').toLowerCase();
 const ALLOW_WRITE = process.env.OSA_AGENT_ALLOW_WRITE === '1';
+const INBOX_TIMEOUT_MS = Math.max(5000, Math.min(Number(process.env.OSA_TASKMARKET_INBOX_TIMEOUT_MS || 25000), 45000));
 
 function parseJson(text='') {
   const raw=String(text).trim();
@@ -48,7 +49,7 @@ function workerAward(task){
 const report={ok:true,external_effect:false,platform:'TaskMarket',environment:'mainnet',sandbox:false,networks:[],settled:[],started_review:[],revision_required:[],skipped:[]};
 
 for(const network of NETWORKS){
-  const inbox=await tm(network,['inbox','--actions-only','--limit','100'],90000);
+  const inbox=await tm(network,['inbox','--actions-only','--limit','100'],INBOX_TIMEOUT_MS);
   if(!inbox.ok){
     report.ok=false; report.networks.push({network,ok:false,error:String(inbox.stderr).slice(-700)}); continue;
   }
