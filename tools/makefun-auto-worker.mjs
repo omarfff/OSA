@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const MAX=Math.max(1,Math.min(Number(process.env.OSA_MAKEFUN_AUTO_MAX_CANDIDATES||12),20));
+const ACCOUNT_HANDLE=String(process.env.OSA_MAKEFUN_HANDLE||'quiet-condor-44-7254').toLowerCase();
+const ALLOW_RESUBMIT=String(process.env.OSA_MAKEFUN_ALLOW_RESUBMIT||'')==='1';
 const STANDING=String(process.env.OSA_STANDING_OWNER_DIRECTIVE||
   'Autonomously pursue lawful paid work worldwide, repair blockers, enter only opportunities OSA can genuinely complete, prefer zero-cost paths before first revenue, and count revenue only after verified external settlement.'
 ).trim();
@@ -26,6 +28,20 @@ function run(cmd,args,{timeoutMs=360000,env=process.env}={}){
 
 function parse(text){
   try{return JSON.parse(String(text||'').trim())}catch{return null}
+}
+
+async function alreadySubmitted(slug){
+  if(ALLOW_RESUBMIT) return false;
+  try{
+    const r=await fetch('https://make.fun/api/competitions/'+encodeURIComponent(slug),{
+      headers:{accept:'application/json','user-agent':'OSA-MakeFun-Auto-Worker/2.0'},
+      signal:AbortSignal.timeout(15000)
+    });
+    if(!r.ok) return false;
+    const j=await r.json();
+    const rows=Array.isArray(j?.submissions)?j.submissions:[];
+    return rows.some(x=>String(x?.hunter||x?.owner?.handle||'').toLowerCase()===ACCOUNT_HANDLE);
+  }catch{return false}
 }
 
 function candidates(scan){
@@ -54,6 +70,10 @@ if(scout.code!==0||!scan?.ok){
   let success=null;
   try{
     for(const c of candidates(scan)){
+      if(await alreadySubmitted(c.slug)){
+        attempts.push({slug:c.slug,title:c.title,reward_usd:c.reward_usd,submissions:c.submissions,skipped:true,reason:'existing_osa_submission'});
+        continue;
+      }
       const r=await run('python3',[
         'tools/makefun-worker.py','--competition',String(c.slug),
         '--owner-prompt-file',promptFile,'--submit'
