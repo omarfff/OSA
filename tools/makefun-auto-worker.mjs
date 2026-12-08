@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+import { spawn } from 'node:child_process';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const MAX=Math.max(1,Math.min(Number(process.env.OSA_MAKEFUN_AUTO_MAX_CANDIDATES||12),20));
+const STANDING=String(process.env.OSA_STANDING_OWNER_DIRECTIVE||
+  'Autonomously pursue lawful paid work worldwide, repair blockers, enter only opportunities OSA can genuinely complete, prefer zero-cost paths before first revenue, and count revenue only after verified external settlement.'
+).trim();
+
+function run(cmd,args,{timeoutMs=360000,env=process.env}={}){
+  return new Promise((resolve)=>{
+    const p=spawn(cmd,args,{cwd:ROOT,env:{...env},stdio:['ignore','pipe','pipe']});
+    let out='',err='',done=false;
+    const finish=(x)=>{if(done)return;done=true;clearTimeout(timer);resolve(x)};
+    p.stdout.on('data',d=>out+=d);
+    p.stderr.on('data',d=>err+=d);
+    p.on('error',e=>finish({code:127,stdout:out,stderr:err+'\n'+String(e?.message||e),timed_out:false}));
+    p.on('close',(code)=>finish({code,stdout:out,stderr:err,timed_out:false}));
+    const timer=setTimeout(()=>{try{p.kill('SIGTERM')}catch{};finish({code:124,stdout:out,stderr:err+'\nauto_worker_timeout',timed_out:true})},timeoutMs);
+  });
+}
+
+function parse(text){
+  try{return JSON.parse(String(text||'').trim())}catch{return null}
+}
+
+function candidates(scan){
+  const all=[...(scan?.best_overall||[]),...(scan?.best_zero_fee_code||[])];
+  const seen=new Set(), out=[];
+  for(const c of all){
+    if(!c?.slug||seen.has(c.slug)) continue;
+    seen.add(c.slug);
+    if(Number(c.entry_fee_usd||0)!==0) continue;
+    if(c.accepting_submissions===false) continue;
+    out.push(c);
+  }
+  return out.slice(0,MAX);
+}
+
+const scout=await run('node',['tools/makefun-scout.mjs'],{timeoutMs:45000});
+const scan=parse(scout.stdout);
+if(scout.code!==0||!scan?.ok){
+  console.log(JSON.stringify({ok:false,external_effect:false,business_outcome:'makefun_scout_failed',stderr:scout.stderr.slice(-2000)}));
+  process.exitCode=1;
+}else{
+  const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'osa-makefun-auto-'));
+  const promptFile=path.join(tmp,'standing-owner-directive.txt');
+  await fs.writeFile(promptFile,STANDING+'\n',{mode:0o600});
+  const attempts=[];
+  let success=null;
+  try{
+    for(const c of candidates(scan)){
+      const r=await run('python3',[
+        'tools/makefun-worker.py','--competition',String(c.slug),
+        '--owner-prompt-file',promptFile,'--submit'
+      ],{timeoutMs:360000});
+      const parsed=parse(r.stdout);
+      const submission=parsed?.submission||{};
+      attempts.push({
+        slug:c.slug,title:c.title,reward_usd:c.reward_usd,submissions:c.submissions,
+        returncode:r.code,error:parsed?.error||null,
+        external_effect:submission.external_effect===true,
+        submission_id:submission.submission_id||null,
+        stderr:r.stderr.slice(-1200)
+      });
+      if(r.code===0 && submission.external_effect===true && submission.submission_id){
+        success={candidate:c,result:parsed};
+        break;
+      }
+      if(r.code===0) break;
+    }
+    if(success){
+      console.log(JSON.stringify({
+        ok:true,platform:'make.fun',external_effect:true,external_verified:true,
+        business_outcome:'competition_entry_submitted',
+        submission_id:success.result.submission.submission_id,
+        candidate:success.candidate,revenue_counted:false,payment_received:false,attempts
+      },null,2));
+    }else{
+      console.log(JSON.stringify({
+        ok:true,platform:'make.fun',external_effect:false,
+        business_outcome:'no_verified_makefun_submission',
+        revenue_counted:false,payment_received:false,attempts,
+        open_count:scan.open_count,zero_fee_code_count:scan.zero_fee_code_count
+      },null,2));
+    }
+  }finally{
+    await fs.rm(tmp,{recursive:true,force:true});
+  }
+}
