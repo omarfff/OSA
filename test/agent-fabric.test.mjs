@@ -101,3 +101,31 @@ test('global paid-market goal includes make.fun and GitHub bounty fallback lanes
     'github-bounty-worker',
   ]);
 });
+
+
+test('specific market goals stay on their own execution lane', () => {
+  const agents = [
+    { id: 'taskmarket-scout', args: 'none', enabled: true, access: 'read_only' },
+    { id: 'taskmarket-worker', args: 'none', enabled: true, access: 'write' },
+    { id: 'makefun-scout', args: 'none', enabled: true, access: 'read_only' },
+    { id: 'makefun-auto-worker', args: 'none', enabled: true, access: 'write' },
+    { id: 'github-bounty-worker', args: 'none', enabled: true, access: 'write' },
+    { id: 'superteam-revenue-worker', args: 'none', enabled: true, access: 'write' },
+  ];
+  assert.deepEqual(
+    planForGoal('Submit one executable TaskMarket bounty', agents).map((x) => x.id),
+    ['taskmarket-scout', 'taskmarket-worker']
+  );
+  assert.deepEqual(
+    planForGoal('Enter one executable make.fun cash bounty', agents).map((x) => x.id),
+    ['makefun-scout', 'makefun-auto-worker']
+  );
+  assert.deepEqual(
+    planForGoal('Attempt one tested GitHub/Algora bounty', agents).map((x) => x.id),
+    ['github-bounty-worker']
+  );
+  assert.deepEqual(
+    planForGoal('Submit one Superteam bounty', agents).map((x) => x.id),
+    ['superteam-revenue-worker']
+  );
+});
