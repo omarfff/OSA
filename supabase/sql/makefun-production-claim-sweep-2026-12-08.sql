@@ -6,26 +6,29 @@
 create or replace function osa_company.makefun_claim_sweep_cycle()
 returns jsonb
 language plpgsql
-set search_path=''
+set search_path to ''
 as $function$
 declare
   exec_id uuid;
   job_id uuid;
+  idem_key text;
+  existing_state text;
 begin
-  select q.id into job_id
+  idem_key := 'makefun-claim-sweep-'||floor(extract(epoch from now())/600)::bigint;
+
+  -- Serialize cron/manual callers for the same bucket before read/insert.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(idem_key)::bigint);
+
+  select q.id,q.state into job_id,existing_state
   from public.osa_vps_tasks q
-  where q.requested_by='osa_company.makefun_claim_sweep'
-    and q.requested_at > now()-interval '8 minutes'
-    and q.state in ('queued','running')
-  order by q.requested_at desc
-  limit 1;
+  where q.idempotency_key=idem_key
+  order by q.requested_at desc limit 1;
 
   if job_id is not null then
     return jsonb_build_object(
-      'state','already_in_flight',
-      'vps_task_id',job_id,
-      'environment','mainnet',
-      'sandbox',false
+      'state',case when existing_state in ('queued','running') then 'already_in_flight' else 'already_ran_this_bucket' end,
+      'vps_task_id',job_id,'vps_state',existing_state,
+      'environment','mainnet','sandbox',false,'us_person_declared',true
     );
   end if;
 
@@ -34,8 +37,7 @@ begin
   where a.status='online'
     and coalesce(a.metadata->>'role','')='controller'
     and a.last_seen > now()-interval '5 minutes'
-  order by a.last_seen desc
-  limit 1;
+  order by a.last_seen desc limit 1;
 
   if exec_id is null then
     return jsonb_build_object('state','no_live_controller');
@@ -43,8 +45,7 @@ begin
 
   insert into public.osa_vps_tasks(
     agent_id,command,cwd,timeout_sec,state,operation,risk_level,
-    requested_at,requested_by,max_retries,attempt,idempotency_key,
-    expires_at,metadata
+    requested_at,requested_by,max_retries,attempt,idempotency_key,expires_at,metadata
   ) values(
     exec_id,
     'set -Eeuo pipefail
@@ -52,34 +53,19 @@ cd /opt/osa/gitops/OSA
 export OSA_AGENT_ALLOW_WRITE=1
 export OSA_MAKEFUN_US_PERSON=yes
 python3 tools/makefun-claim-sweep.py',
-    '/opt/osa/gitops/OSA',
-    420,
-    'queued',
-    'shell',
-    'medium',
-    now(),
-    'osa_company.makefun_claim_sweep',
-    1,
-    0,
-    'makefun-claim-sweep-'||floor(extract(epoch from now())/600)::bigint,
-    now()+interval '9 minutes',
+    '/opt/osa/gitops/OSA',420,'queued','shell','medium',
+    now(),'osa_company.makefun_claim_sweep',1,0,idem_key,now()+interval '9 minutes',
     jsonb_build_object(
       'purpose','claim newly won make.fun production prizes and bridge verified settlement',
-      'environment','mainnet',
-      'sandbox',false,
-      'test',false,
-      'financial_outflow',false,
-      'incoming_revenue_only',true,
-      'us_person_declared',true
+      'environment','mainnet','sandbox',false,'test',false,'financial_outflow',false,
+      'incoming_revenue_only',true,'us_person_declared',true,'owner_authorized_at',now()
     )
   )
   returning id into job_id;
 
   return jsonb_build_object(
-    'state','enqueued',
-    'vps_task_id',job_id,
-    'environment','mainnet',
-    'sandbox',false
+    'state','enqueued','vps_task_id',job_id,
+    'environment','mainnet','sandbox',false,'us_person_declared',true,'serialized',true
   );
 end
 $function$;
