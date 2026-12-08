@@ -235,6 +235,27 @@ async function getWalletAddress() {
   return match ? match[0] : clean(out.stdout, 200);
 }
 
+export function submittedTaskIds(value) {
+  const rows = Array.isArray(value?.data)
+    ? value.data
+    : Array.isArray(value?.submissions)
+      ? value.submissions
+      : Array.isArray(value) ? value : [];
+  return new Set(
+    rows
+      .map((row) => String(row?.taskId || row?.task_id || '').trim())
+      .filter((id) => /^0x[a-fA-F0-9]{64}$/.test(id))
+  );
+}
+
+async function ownSubmittedTaskIds() {
+  const out = await runTaskmarket(['task', 'my-submissions']);
+  if (!out.ok) return { ok: false, ids: new Set(), reason: 'my_submissions_lookup_failed', stderr: out.stderr };
+  const parsed = parseJsonLoose(out.stdout);
+  if (!parsed) return { ok: false, ids: new Set(), reason: 'my_submissions_unparseable' };
+  return { ok: true, ids: submittedTaskIds(parsed) };
+}
+
 async function currentSubmissions(taskId, wallet) {
   const out = await runTaskmarket(['task', 'submissions', taskId]);
   if (!out.ok) return { ok: false, reason: 'submissions_lookup_failed', stderr: out.stderr };
@@ -401,8 +422,24 @@ export async function runWorker({
   const wallet = await getWalletAddress();
   if (!wallet) return { ok: false, reason: 'taskmarket_wallet_unavailable' };
 
+  const own = await ownSubmittedTaskIds();
+  const submittedIds = own.ok ? own.ids : new Set();
+
   const considered = [];
   for (const candidate of scan.candidates.slice(0, MAX_CANDIDATES)) {
+    if (submittedIds.has(String(candidate.id || ''))) {
+      considered.push({
+        task_id:candidate.id,
+        reference_code:candidate.referenceCode || null,
+        reward_usd:candidate.net_reward_usd ?? candidate.reward_usd ?? null,
+        zero_spend_entry:candidate.zero_spend_entry === true,
+        paid_entry_authorized:allowPaidEntry,
+        eligible:false,
+        research_required:false,
+        reasons:['already_submitted_by_this_worker']
+      });
+      continue;
+    }
     const initial = staticEligibility(candidate,{allowPaidEntry});
     considered.push({
       task_id:candidate.id,
