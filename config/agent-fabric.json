@@ -78,6 +78,20 @@
       "enabled": true
     },
     {
+      "id": "makefun-auto-worker",
+      "name": "make.fun Autonomous Revenue Worker",
+      "domain": "commercial",
+      "purpose": "Select a current zero-fee make.fun opportunity, run the bounded truthful builder, and submit at most one verified entry. Stops after the first write-capable success or uncertain write and never counts submission as revenue.",
+      "command": [
+        "node",
+        "tools/makefun-auto-worker.mjs"
+      ],
+      "args": "none",
+      "access": "write",
+      "revenue_impact": "direct",
+      "enabled": true
+    },
+    {
       "id": "makefun-worker",
       "name": "make.fun Bounded Revenue Worker",
       "domain": "commercial",
