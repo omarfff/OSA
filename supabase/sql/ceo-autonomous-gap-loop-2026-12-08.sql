@@ -145,15 +145,34 @@ begin
   verified_revenue := coalesce(nullif(meta->>'verified_external_revenue_usd','')::numeric,0);
 
   select count(*) into external_effect_runs
-  from public.osa_vps_tasks v
-  where ((v.requested_at at time zone 'Africa/Cairo')::date)=p_date
-    and v.state='succeeded'
-    and (
-      coalesce(v.stdout,'') ~* '"external_(effect|verified)"[[:space:]]*:[[:space:]]*true'
-      or coalesce(v.stdout,'') ~* '"(submission_id|claim_id|delivery_id|transaction_hash|settlement_tx)"[[:space:]]*:[[:space:]]*"[^"]+"'
-      or coalesce(v.stdout,'') ilike '%competition_entry_submitted%'
-      or coalesce(v.stdout,'') ilike '%external_bounty_attempt_created%'
-    );
+  from (
+    select 'vps:'||v.id::text as k
+    from public.osa_vps_tasks v
+    where ((v.requested_at at time zone 'Africa/Cairo')::date)=p_date
+      and v.state='succeeded'
+      and (
+        coalesce(v.stdout,'') ~* '"external_(effect|verified)"[[:space:]]*:[[:space:]]*true'
+        or coalesce(v.stdout,'') ~* '"(submission_id|submissionId|claim_id|claimId|delivery_id|deliveryId|transaction_hash|transactionHash|settlement_tx|settlementTx)"[[:space:]]*:[[:space:]]*"[^"]+"'
+        or coalesce(v.stdout,'') ilike '%competition_entry_submitted%'
+        or coalesce(v.stdout,'') ilike '%external_bounty_attempt_created%'
+      )
+    union
+    select 'event:'||e.id::text
+    from osa_company.company_events e
+    where ((e.created_at at time zone 'Africa/Cairo')::date)=p_date
+      and e.event_type in ('verified_external_submission','verified_external_effect')
+      and e.outcome in ('success','verified','external_submission_verified')
+    union
+    select 'task:'||t.id::text
+    from osa_company.tasks t
+    where t.plan_date=p_date
+      and (
+        coalesce((t.evidence->>'external_effect')::boolean,false)=true
+        or nullif(t.evidence->>'submission_id','') is not null
+        or nullif(t.evidence->>'claim_id','') is not null
+        or nullif(t.evidence->>'delivery_id','') is not null
+      )
+  ) verified_effects;
 
   select count(*) into no_effect_runs
   from public.osa_vps_tasks v
