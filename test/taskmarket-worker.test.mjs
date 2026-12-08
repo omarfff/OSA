@@ -6,6 +6,7 @@ import {
   parseJsonLoose,
   paymentRisk,
   staticEligibility,
+  submittedTaskIds,
 } from '../tools/taskmarket-worker.mjs';
 
 function safeTask(overrides = {}) {
@@ -96,4 +97,19 @@ test('static eligibility rejects binary design deliverables even when paid entry
   }),{allowPaidEntry:true});
   assert.equal(task.eligible,false);
   assert.ok(task.reasons.includes('unsupported_binary_deliverable'));
+});
+
+
+test('my-submissions task IDs are normalized into a duplicate guard', () => {
+  const a='0x'+'a'.repeat(64);
+  const b='0x'+'b'.repeat(64);
+  const ids=submittedTaskIds({data:[
+    {taskId:a,submittedAt:'2026-12-08T00:00:00Z'},
+    {task_id:b},
+    {taskId:'bad'}
+  ]});
+  assert.equal(ids.has(a),true);
+  assert.equal(ids.has(b),true);
+  assert.equal(ids.has('bad'),false);
+  assert.equal(ids.size,2);
 });
