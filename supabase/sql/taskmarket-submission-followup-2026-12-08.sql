@@ -146,6 +146,32 @@ begin
       end if;
 
       select * into t from osa_company.tasks where id=t.id;
+
+      -- A completed verification establishes the status for this cycle.
+      -- Never enqueue a second watcher in the same 20-minute window.
+      if rejected then
+        return jsonb_build_object(
+          'state','rejected',
+          'submission_id',submission_id,
+          'owner_action_required',false,
+          'next_action','CEO switch lane or permitted revision'
+        );
+      elsif accepted then
+        return jsonb_build_object(
+          'state','accepted_waiting_settlement',
+          'submission_id',submission_id,
+          'next_check_at',t.evidence->>'external_wait_until',
+          'revenue_counted',false
+        );
+      else
+        return jsonb_build_object(
+          'state','pending_requester_review',
+          'submission_id',submission_id,
+          'submission_found',found,
+          'next_check_at',t.evidence->>'external_wait_until',
+          'revenue_counted',false
+        );
+      end if;
     end if;
   end if;
 
