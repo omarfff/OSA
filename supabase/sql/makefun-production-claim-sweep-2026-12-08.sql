@@ -50,6 +50,7 @@ begin
     'set -Eeuo pipefail
 cd /opt/osa/gitops/OSA
 export OSA_AGENT_ALLOW_WRITE=1
+export OSA_MAKEFUN_US_PERSON=yes
 python3 tools/makefun-claim-sweep.py',
     '/opt/osa/gitops/OSA',
     420,
@@ -68,7 +69,8 @@ python3 tools/makefun-claim-sweep.py',
       'sandbox',false,
       'test',false,
       'financial_outflow',false,
-      'incoming_revenue_only',true
+      'incoming_revenue_only',true,
+      'us_person_declared',true
     )
   )
   returning id into job_id;
