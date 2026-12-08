@@ -31,6 +31,10 @@ OLLAMA = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
 PROVIDER = os.getenv("OSA_MAKEFUN_PROVIDER", "ollama")
 MODEL_TIMEOUT = int(os.getenv("OSA_MAKEFUN_MODEL_TIMEOUT", "45"))
 ROOT = Path(os.getenv("OSA_MAKEFUN_WORKSPACE", "/opt/osa/workspace/revenue/makefun"))
+RESULT_WATCH_URL = os.getenv(
+    "OSA_MAKEFUN_RESULT_WATCH_URL",
+    "https://pkctqxeydfuiupadaoov.supabase.co/functions/v1/osa-makefun-result-watch",
+)
 
 
 def now() -> str:
@@ -60,6 +64,25 @@ def run(cmd: list[str], *, cwd: Path | None = None, timeout: int = 90) -> subpro
         verb = " ".join(str(x) for x in cmd[:3])
         raise RuntimeError(f"command_failed:{cp.returncode}:{verb}:{detail}")
     return cp
+
+
+def register_submission(submission_id: str) -> dict:
+    payload = json.dumps({"submission_id": submission_id}).encode()
+    req = urllib.request.Request(
+        RESULT_WATCH_URL,
+        data=payload,
+        headers={"content-type": "application/json", "user-agent": "OSA-MakeFun-Worker/2.0"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            body = json.load(resp)
+            return {"ok": 200 <= resp.status < 300, "status": resp.status, "body": body}
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode(errors="replace")[-1600:]
+        return {"ok": False, "status": exc.code, "error": detail}
+    except Exception as exc:
+        return {"ok": False, "status": 0, "error": str(exc)[:1600]}
 
 
 def signer_file() -> Path:
@@ -553,13 +576,17 @@ def submit(built: dict) -> dict:
     cp = run(cmd, cwd=repo, timeout=90)
     out = (cp.stdout + cp.stderr).strip()
     m = re.search(r"submission\s+([A-Za-z0-9-]+)", out)
+    submission_id = m.group(1) if m else None
+    registration = register_submission(submission_id) if submission_id else {"ok": False, "reason": "submission_id_missing"}
     return {
         "ok": True,
         "platform": "make.fun",
         "external_effect": bool(m),
         "external_verified": bool(m),
         "effect_type": "competition_entry_submitted" if m else None,
-        "submission_id": m.group(1) if m else None,
+        "submission_id": submission_id,
+        "canonical_tracking": registration,
+        "canonical_tracking_registered": registration.get("ok") is True,
         "revenue_counted": False,
         "payment_received": False,
         "stdout_tail": out[-12000:],
