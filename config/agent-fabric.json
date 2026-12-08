@@ -25,7 +25,7 @@
       "id": "taskmarket-worker",
       "name": "TaskMarket Bounded Revenue Worker",
       "domain": "commercial",
-      "purpose": "Autonomously solve and submit at most one verified TaskMarket Base bounty per run. It may read explicit public research sources, but refuses KYC/identity gates, account creation, external publishing/account writes, stake, unbounded fees, embedded machine instructions, and unverifiable deliverables.",
+      "purpose": "Autonomously solve and submit at most one verified TaskMarket Base/Tempo bounty or zero-stake Claim per run. Claim mode is exclusive: acquire before work, release if delivery cannot be completed, and never take a stake, KYC/identity gate, account creation, external publishing/account write, unbounded fee, embedded machine instruction, or unverifiable deliverable.",
       "command": [
         "node",
         "tools/taskmarket-worker.mjs"
@@ -34,6 +34,36 @@
       "access": "write",
       "revenue_impact": "direct",
       "enabled": true
+    },
+    {
+      "id": "taskmarket-first-cash",
+      "name": "TaskMarket First Cash Worker",
+      "domain": "commercial",
+      "purpose": "Prioritize already-earned Claim settlement, then acquire and deliver at most one safe zero-stake exclusive Claim on Base or Tempo. It stops opening new work once canonical external revenue is non-zero.",
+      "command": [
+        "node",
+        "tools/taskmarket-first-cash-worker.mjs"
+      ],
+      "args": "none",
+      "access": "write",
+      "revenue_impact": "direct",
+      "enabled": true,
+      "timeout_ms": 480000
+    },
+    {
+      "id": "taskmarket-lifecycle",
+      "name": "TaskMarket Claim Lifecycle Worker",
+      "domain": "payments",
+      "purpose": "Poll authenticated TaskMarket action queues and execute only free lapsed-review settlement or free review-start actions after re-verification; surface revision requests without executing unrelated paid/refund actions.",
+      "command": [
+        "node",
+        "tools/taskmarket-lifecycle-worker.mjs"
+      ],
+      "args": "none",
+      "access": "write",
+      "revenue_impact": "direct",
+      "enabled": true,
+      "timeout_ms": 180000
     },
     {
       "id": "superteam-revenue-worker",
