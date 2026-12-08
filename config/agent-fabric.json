@@ -89,7 +89,8 @@
       "args": "none",
       "access": "write",
       "revenue_impact": "direct",
-      "enabled": true
+      "enabled": true,
+      "timeout_ms": 360000
     },
     {
       "id": "makefun-worker",
