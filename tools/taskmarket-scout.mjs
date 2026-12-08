@@ -5,6 +5,7 @@ const CHAIN_ID = Number(process.env.OSA_TASKMARKET_CHAIN_ID || 8453);
 const MIN_REWARD = Number(process.env.OSA_TASKMARKET_MIN_REWARD_USD || 0.1);
 const MAX_REWARD = Number(process.env.OSA_TASKMARKET_MAX_REWARD_USD || 1000);
 const DEADLINE_HOURS = Number(process.env.OSA_TASKMARKET_DEADLINE_HOURS || 168);
+const MODE = String(process.env.OSA_TASKMARKET_MODE || '').trim().toLowerCase();
 const LIMIT = Math.max(1, Math.min(Number(process.env.OSA_TASKMARKET_LIMIT || 100), 100));
 const SORTS = String(process.env.OSA_TASKMARKET_SORTS || 'newest,reward_desc')
   .split(',').map((x) => x.trim()).filter((x) => ['newest','reward_desc','deadline_asc'].includes(x));
