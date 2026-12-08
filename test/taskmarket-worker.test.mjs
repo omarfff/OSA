@@ -152,3 +152,17 @@ test('static eligibility rejects off-chain participation prerequisites that cann
   assert.equal(gate.eligible,false);
   assert.ok(gate.reasons.includes('unverified_offchain_prerequisite'));
 });
+
+
+test('revision loop keeps a claimed zero-spend task eligible for resubmission', () => {
+  const gate=staticEligibility(safeTask({
+    mode:'claim',
+    status:'claimed',
+    zero_spend_entry:true,
+    stakeRequired:false,
+    claimedBy:'0xCf69718F06dED1e7fEE613d34c3b495389bDAED6',
+    pendingActions:[{role:'worker',action:'submit',requiresPayment:false,paymentAmount:null}],
+    description:'Rewrite the supplied product summary into a clearer three-paragraph customer-facing explanation with concrete benefits.'
+  }));
+  assert.equal(gate.eligible,true);
+});
