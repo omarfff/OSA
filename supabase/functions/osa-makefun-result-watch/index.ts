@@ -81,6 +81,14 @@ Deno.serve(async(req:Request)=>{
       };
       const {data,error}=await db.from("osa_market_receivables").upsert(row,{onConflict:"provider,submission_id"}).select().single();
       if(error) return json({ok:false,error:"registration_failed",detail:error.message},500);
+      if(data?.id && row.external_task_id){
+        await db.from("osa_market_receivables").update({
+          state:"superseded",next_check_at:null,updated_at:new Date().toISOString()
+        }).eq("provider","makefun")
+          .eq("external_task_id",row.external_task_id)
+          .neq("id",data.id)
+          .in("state",["submitted","awaiting_result","verifying","graded_waiting_final","resolved_unpaid"]);
+      }
       registered={submission_id:requestedId,state:data?.state??state};
     }catch(e){return json({ok:false,error:"registration_verification_failed",detail:String((e as Error).message).slice(0,240)},502);}
   }
