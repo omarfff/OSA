@@ -44,6 +44,20 @@ Deno.serve(async(req:Request)=>{
         from public.osa_x402_fulfillments
         where environment='mainnet' and settlement_tx is not null
           and coalesce((metadata->>'settlement_success')::boolean,false)=true
+      ),
+      marketplace as (
+        select id,provider,amount_minor,currency,payment_id,fulfilled_at,created_at,
+               coalesce(nullif(raw_payload->>'amount_usd','')::numeric,amount_minor::numeric/100.0) amount_usd
+        from public.payment_events
+        where provider in ('taskmarket','makefun')
+          and event_type='payment.succeeded'
+          and status='fulfilled'
+          and coalesce(nullif(raw_payload->>'amount_usd','')::numeric,amount_minor::numeric/100.0)>0
+          and payment_id is not null
+          and coalesce((raw_payload->>'settlement_verified')::boolean,false)=true
+          and lower(coalesce(raw_payload->>'environment',''))='mainnet'
+          and lower(coalesce(raw_payload->>'sandbox','false'))<>'true'
+          and lower(coalesce(raw_payload->>'test','false'))<>'true'
       )
       select
         coalesce((select sum(amount_usd) from direct),0)::text verified_direct_usdc,
@@ -52,7 +66,14 @@ Deno.serve(async(req:Request)=>{
         coalesce((select sum(price_usd) from x402),0)::text verified_x402,
         (select count(*) from x402)::int verified_x402_count,
         (select max(created_at) from x402) verified_x402_latest,
-        (coalesce((select sum(amount_usd) from direct),0)+coalesce((select sum(price_usd) from x402),0))::text verified_external_revenue_usd
+        coalesce((select sum(amount_usd) from marketplace),0)::text verified_marketplace_usd,
+        (select count(*) from marketplace)::int verified_marketplace_count,
+        (select max(coalesce(fulfilled_at,created_at)) from marketplace) verified_marketplace_latest,
+        (
+          coalesce((select sum(amount_usd) from direct),0)
+          + coalesce((select sum(price_usd) from x402),0)
+          + coalesce((select sum(amount_usd) from marketplace),0)
+        )::text verified_external_revenue_usd
     `;
     const r=rows[0];
     const payload={
@@ -63,8 +84,11 @@ Deno.serve(async(req:Request)=>{
       verified_x402:String(r.verified_x402??"0"),
       verified_x402_count:Number(r.verified_x402_count??0),
       verified_x402_latest:r.verified_x402_latest?new Date(r.verified_x402_latest).toISOString():null,
+      verified_marketplace_usd:String(r.verified_marketplace_usd??"0"),
+      verified_marketplace_count:Number(r.verified_marketplace_count??0),
+      verified_marketplace_latest:r.verified_marketplace_latest?new Date(r.verified_marketplace_latest).toISOString():null,
       verified_external_revenue_usd:String(r.verified_external_revenue_usd??"0"),
-      recognition_rule:"Only externally verified settled payment in canonical ledgers counts; tests, simulations, pending submissions, bids, page views and unverified transfers are excluded."
+      recognition_rule:"Only externally verified mainnet settled payment in canonical ledgers counts; sandbox, testnet, tests, simulations, pending submissions, bids, page views and unverified transfers are excluded."
     };
     const secrets=await sql`select decrypted_secret from vault.decrypted_secrets where name=${KEY_NAME} limit 1`;
     const privateMaterial=String(secrets?.[0]?.decrypted_secret||"");

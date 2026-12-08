@@ -15,6 +15,24 @@ const AI_TIMEOUT_MS = 90_000;
 const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const DEFAULT_MAX_MARKETPLACE_FEE_USD = 0.001;
 const DEFAULT_DAILY_MARKETPLACE_FEE_USD = 0.01;
+const CANONICAL_TASKMARKET_WATCH_URL = 'https://pkctqxeydfuiupadaoov.supabase.co/functions/v1/osa-taskmarket-settlement-watch';
+
+async function registerCanonicalReceivable(taskId, submissionId) {
+  try {
+    const r = await fetch(CANONICAL_TASKMARKET_WATCH_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ task_id: taskId, submission_id: submissionId }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const text = await r.text();
+    let body = null;
+    try { body = JSON.parse(text); } catch {}
+    return { ok: r.ok, status: r.status, body };
+  } catch (err) {
+    return { ok: false, status: 0, error: clean(err?.message || err, 500) };
+  }
+}
 
 function clean(value, max = 12000) {
   return String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]+/g, ' ').trim().slice(0, max);
@@ -570,6 +588,8 @@ export async function runWorker({
         return { ok: false, reason: verified.reason, task_id: candidate.id, external_effect_uncertain: true };
       }
 
+      const canonicalTracking = await registerCanonicalReceivable(candidate.id, verified.submission_id);
+
       return {
         ok: true,
         external_effect: true,
@@ -580,6 +600,8 @@ export async function runWorker({
         reference_code: candidate.referenceCode || merged.referenceCode || null,
         submission_id: verified.submission_id,
         wallet,
+        canonical_tracking: canonicalTracking,
+        canonical_tracking_registered: canonicalTracking.ok === true,
         reward_usd: candidate.net_reward_usd,
         artifact_chars: built.artifact.length,
         builder_provider: built.provider,
