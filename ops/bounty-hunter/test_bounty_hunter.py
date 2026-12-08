@@ -236,3 +236,26 @@ def test_auto_attempt_without_github_auth_becomes_business_blocker(tmp_path: Pat
     assert row["status"] == "prepared_auth_required"
     assert posted == []
     assert any("authentication is required" in notice for notice in notices)
+
+
+def test_gh_cli_bridge_default_uses_valid_existing_session(monkeypatch, tmp_path: Path):
+    fake_gh = tmp_path / "gh"
+    fake_gh.write_text("#!/bin/sh\nexit 0\n")
+    fake_gh.chmod(0o700)
+    monkeypatch.delenv("GH_CLI_BRIDGE_ENABLED", raising=False)
+    monkeypatch.setenv("GH_BINARY", str(fake_gh))
+    monkeypatch.setattr(
+        bh.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="", stderr=""),
+    )
+    assert bh.gh_cli_bridge_default() is True
+
+
+def test_gh_cli_bridge_default_respects_explicit_off(monkeypatch, tmp_path: Path):
+    fake_gh = tmp_path / "gh"
+    fake_gh.write_text("#!/bin/sh\nexit 0\n")
+    fake_gh.chmod(0o700)
+    monkeypatch.setenv("GH_BINARY", str(fake_gh))
+    monkeypatch.setenv("GH_CLI_BRIDGE_ENABLED", "0")
+    assert bh.gh_cli_bridge_default() is False
