@@ -13,9 +13,18 @@ const json=(x:unknown,s=200)=>new Response(JSON.stringify(x),{status:s,headers:H
 function unwrap(x:any){
   return x?.task || x?.data?.task || x?.data || x || {};
 }
+class HttpStatusError extends Error{
+  status:number; retryAfterMs:number;
+  constructor(status:number,url:string,retryAfterMs=0){
+    super(`http_${status}:${url}`); this.status=status; this.retryAfterMs=retryAfterMs;
+  }
+}
 async function fetchJson(url:string){
-  const r=await fetch(url,{headers:{accept:"application/json","user-agent":"OSA-TaskMarket-Settlement-Watch/2.0"},signal:AbortSignal.timeout(15000)});
-  if(!r.ok) throw new Error(`http_${r.status}:${url}`);
+  const r=await fetch(url,{headers:{accept:"application/json","user-agent":"OSA-TaskMarket-Settlement-Watch/3.0"},signal:AbortSignal.timeout(15000)});
+  if(!r.ok){
+    const retry=Number(r.headers.get("retry-after")||"0");
+    throw new HttpStatusError(r.status,url,Number.isFinite(retry)&&retry>0?retry*1000:0);
+  }
   return await r.json();
 }
 async function verifySubmission(taskId:string,submissionId:string){
@@ -58,7 +67,7 @@ Deno.serve(async(req:Request)=>{
         expected_asset:mainnet.currency.toUpperCase(),
         state:"awaiting_award",
         last_checked_at:new Date().toISOString(),
-        next_check_at:new Date(Date.now()+5*60_000).toISOString(),
+        next_check_at:new Date(Date.now()+15*60_000).toISOString(),
         metadata:{source:"verified_taskmarket_submission",chain_id:chainId,environment:"mainnet",sandbox:false,test:false}
       },{onConflict:"provider,submission_id"});
       if(error) return json({ok:false,error:"receivable_upsert_failed",detail:error.message},500);
@@ -73,7 +82,7 @@ Deno.serve(async(req:Request)=>{
     .in("state",["submitted","awaiting_award","awarded","settlement_pending"])
     .lte("next_check_at",new Date().toISOString())
     .order("created_at",{ascending:true})
-    .limit(40);
+    .limit(8);
   if(readErr) return json({ok:false,error:"receivable_read_failed",detail:readErr.message},500);
 
   const results:any[]=[];
@@ -98,12 +107,15 @@ Deno.serve(async(req:Request)=>{
         return wa===WORKER && (!sid || sid===rec.submission_id);
       }) || null;
       if(!award){
+        const taskStatus=String(task?.status||"").toLowerCase();
+        const terminalNoAward=["closed","resolved","completed","cancelled","canceled","expired"].includes(taskStatus);
+        const nextState=terminalNoAward?"closed_no_award":"awaiting_award";
         await db.from("osa_market_receivables").update({
-          state:"awaiting_award",last_checked_at:new Date().toISOString(),
-          next_check_at:new Date(Date.now()+5*60_000).toISOString(),
+          state:nextState,last_checked_at:new Date().toISOString(),
+          next_check_at:terminalNoAward?null:new Date(Date.now()+15*60_000).toISOString(),
           metadata:{...(rec.metadata||{}),chain_id:chainId,task_status:task?.status??null,phase:task?.phase??null,award_count:awards.length,environment:"mainnet",sandbox:false,test:false}
         }).eq("id",rec.id);
-        results.push({submission_id:rec.submission_id,state:"awaiting_award",task_status:task?.status??null});
+        results.push({submission_id:rec.submission_id,state:nextState,task_status:task?.status??null});
         continue;
       }
 
@@ -172,8 +184,22 @@ Deno.serve(async(req:Request)=>{
       }).eq("id",rec.id);
       results.push({submission_id:rec.submission_id,state:"settled",amount_usd:amountUsd,currency:mainnet.currency,settlement_tx:tx.toLowerCase()});
     }catch(e){
+      const now=new Date().toISOString();
+      if(e instanceof HttpStatusError && e.status===429){
+        const backoffMs=Math.max(e.retryAfterMs,60*60_000);
+        const until=new Date(Date.now()+backoffMs).toISOString();
+        await db.from("osa_market_receivables").update({next_check_at:until})
+          .eq("provider","taskmarket").in("state",["submitted","awaiting_award","awarded","settlement_pending"]);
+        await db.from("osa_market_receivables").update({
+          last_checked_at:now,next_check_at:until,
+          metadata:{...(rec.metadata||{}),last_error:String(e.message).slice(0,240),rate_limited:true,
+            rate_limit_count:Number(rec?.metadata?.rate_limit_count||0)+1,rate_limited_until:until}
+        }).eq("id",rec.id);
+        results.push({submission_id:rec.submission_id,state:"rate_limited",retry_at:until});
+        break;
+      }
       await db.from("osa_market_receivables").update({
-        last_checked_at:new Date().toISOString(),next_check_at:new Date(Date.now()+10*60_000).toISOString(),
+        last_checked_at:now,next_check_at:new Date(Date.now()+30*60_000).toISOString(),
         metadata:{...(rec.metadata||{}),last_error:String((e as Error).message).slice(0,240)}
       }).eq("id",rec.id);
       results.push({submission_id:rec.submission_id,state:"error",error:String((e as Error).message).slice(0,180)});
