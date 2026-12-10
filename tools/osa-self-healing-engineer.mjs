@@ -298,6 +298,7 @@ async function main() {
       result.no_patch_reason=valid.reason;
       result.failure='no_verified_patch';
       emit(result);
+      process.exitCode=2;
       return;
     }
 
@@ -322,6 +323,7 @@ async function main() {
       result.ok=false;
       result.failure='verification_failed';
       emit(result);
+      process.exitCode=3;
       return;
     }
 
@@ -331,6 +333,7 @@ async function main() {
     if (latest!==base) {
       result.rollback=true; result.failure='origin_main_changed_during_repair';
       emit(result);
+      process.exitCode=4;
       return;
     }
 
