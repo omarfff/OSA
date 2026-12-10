@@ -56,3 +56,10 @@ test('make.fun auto-worker rejects lottery-like paid coverage', async()=>{
   assert.match(x,/<0\.01/);
   assert.doesNotMatch(x,/best_zero_fee_code\|\|/);
 });
+
+
+test('make.fun auto-worker prefilters to executable text lane', async()=>{
+  const x=await src('tools/makefun-auto-worker.mjs');
+  assert.match(x,/toLowerCase\(\)!=='growth'/);
+  assert.match(x,/c\.prerequisites!=null/);
+});
