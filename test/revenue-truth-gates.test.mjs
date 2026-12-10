@@ -35,3 +35,10 @@ test('canonical revenue excludes pending claims', async()=>{
   assert.match(s,/e\.status='fulfilled'/);
   assert.doesNotMatch(s,/e\.status in \('fulfilled','pending_claim'\)/);
 });
+
+
+test('make.fun claim requires explicit tax-status confirmation', async()=>{
+  const x=await src('tools/makefun-claim-worker.py');
+  assert.match(x,/OSA_MAKEFUN_TAX_STATUS_CONFIRMED/);
+  assert.match(x,/tax_status_not_explicitly_confirmed/);
+});
