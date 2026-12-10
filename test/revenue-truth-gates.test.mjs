@@ -84,3 +84,11 @@ test('TaskMarket CLI data envelope is unwrapped before live eligibility checks',
   assert.match(x,/value\.data\?\.task/);
   assert.match(x,/if \(value\.data && typeof value\.data === 'object'\) return value\.data/);
 });
+
+
+test('TaskMarket rejects unverified GitHub PR prerequisites before artifact work', async()=>{
+  const x=await src('tools/taskmarket-worker.mjs');
+  assert.match(x,/eligible\|existing\|your own/);
+  assert.match(x,/formal\\s\+proof\\s\+credit/);
+  assert.match(x,/workparty/);
+});
