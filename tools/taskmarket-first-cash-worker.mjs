@@ -141,6 +141,7 @@ if(!out.external_effect){
       OSA_TASKMARKET_NETWORK:n.name,
       OSA_TASKMARKET_CHAIN_ID:n.chain,
       OSA_TASKMARKET_MIN_REWARD_USD:'0.01',
+      OSA_TASKMARKET_DEADLINE_HOURS:'720',
       OSA_TASKMARKET_SORTS:'newest,reward_desc',
       OSA_TASKMARKET_LIMIT:'100',
     },remaining(300000));
