@@ -30,10 +30,12 @@ const rows=items.map(c=>{
   const zeroFee=fee===0;
   const code=String(c.category||'').toLowerCase()==='code';
   const paidCoverage=paidPlaces>0 ? Math.min(1,paidPlaces/Math.max(1,submissions+1)) : 0;
-  // First-cash economics: paid-place coverage and floor payout matter more than headline pot.
-  const score=(zeroFee?120:0)+(code?20:0)+Math.min(80,reward)
-    + paidCoverage*180 + Math.min(30,minPaidUsd*20)
-    - Math.log10(submissions+1)*18;
+  // First-cash economics: probability of a paid place dominates headline pot.
+  // Code contests are handled by a different capability; the current auto-worker is text-only.
+  const score=(zeroFee?120:0)+(code?-100:0)+Math.min(30,reward)
+    + paidCoverage*1200 + Math.min(40,minPaidUsd*25)
+    + Math.min(20,paidPlaces*2)
+    - Math.log10(submissions+1)*22;
   return {
     slug:safeText(c.slug||c.id,180),title:safeText(c.title,240),
     category:safeText(c.category,80),reward_usd:reward,entry_fee_usd:fee,
