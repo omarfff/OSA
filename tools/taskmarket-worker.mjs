@@ -58,7 +58,10 @@ export function parseJsonLoose(raw) {
 
 function unwrapTask(value) {
   if (!value || typeof value !== 'object') return null;
-  return value.task && typeof value.task === 'object' ? value.task : value;
+  if (value.task && typeof value.task === 'object') return value.task;
+  if (value.data?.task && typeof value.data.task === 'object') return value.data.task;
+  if (value.data && typeof value.data === 'object') return value.data;
+  return value;
 }
 
 function workerEntryAction(task) {
