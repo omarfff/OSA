@@ -17,12 +17,14 @@ function claimableSignal(j:any){
   const status=String(p?.status||"").toLowerCase();
   return Boolean(p?.claim_id||p?.claimId||p?.id||["claimable","awarded","ready"].includes(status));
 }
+const TERMINAL_FAILURES=new Set(["failed","rejected","invalid","cancelled","canceled","expired"]);
 function stateFor(j:any){
   const c=String(j?.competition?.status||"").toLowerCase();
   const s=String(j?.status||"").toLowerCase();
   const fs=finalScore(j);
   const finalist=fs?.performance?.judge?.finalist;
   if(claimableSignal(j)) return "claimable";
+  if(TERMINAL_FAILURES.has(s)) return "submission_failed";
   if(c==="resolved"){
     if(finalist===false) return "lost";
     return "resolved_unpaid";
@@ -76,12 +78,12 @@ Deno.serve(async(req:Request)=>{
         external_reference:String(j?.competition?.title||"")||null,submission_id:requestedId,
         network:"solana",worker_address:PAYOUT_WALLET,expected_asset:"USDC",state,
         last_checked_at:new Date().toISOString(),
-        next_check_at:["lost","settled"].includes(state)?null:new Date(Date.now()+5*60_000).toISOString(),
+        next_check_at:["lost","settled","submission_failed"].includes(state)?null:new Date(Date.now()+5*60_000).toISOString(),
         metadata:metadataFor(null,j)
       };
       const {data,error}=await db.from("osa_market_receivables").upsert(row,{onConflict:"provider,submission_id"}).select().single();
       if(error) return json({ok:false,error:"registration_failed",detail:error.message},500);
-      if(data?.id && row.external_task_id){
+      if(data?.id && row.external_task_id && state!=="submission_failed"){
         await db.from("osa_market_receivables").update({
           state:"superseded",next_check_at:null,updated_at:new Date().toISOString()
         }).eq("provider","makefun")
@@ -108,7 +110,7 @@ Deno.serve(async(req:Request)=>{
       const metadata=metadataFor(rec,j);
       const {error:uerr}=await db.from("osa_market_receivables").update({
         state,last_checked_at:new Date().toISOString(),
-        next_check_at:["lost","settled"].includes(state)?null:new Date(Date.now()+5*60_000).toISOString(),
+        next_check_at:["lost","settled","submission_failed"].includes(state)?null:new Date(Date.now()+5*60_000).toISOString(),
         metadata,updated_at:new Date().toISOString()
       }).eq("id",rec.id);
       if(uerr) throw new Error(uerr.message);
