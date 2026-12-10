@@ -77,7 +77,7 @@ const ACCOUNT_OR_EXTERNAL_WRITE = /(?:\b(?:login|log in|sign[ -]?up|account crea
 const UNSUPPORTED_BINARY = /(?:\b(?:create|generate|edit|produce|design)\b.{0,80}\b(?:image|sticker|artwork|logo|video|audio|spreadsheet|presentation)\b|\b(?:png|svg|psd|ai|jpg|jpeg|webp|mp4|mov|wav|mp3)\b|\beditable\s+(?:source|file)\b|\bprint[- ]ready\b|\bpreview\s+image\b|\b(?:image|screenshot|video|audio)\s+(?:required|deliverable)\b)/i;
 const PUBLIC_RESEARCH = /(?:https?:\/\/|\b(?:website|web page|public source|documentation|docs|api|endpoint|fetch|scrap(?:e|ing)|browse|search (?:the )?web|internet research|current|latest|today|real[- ]?time|dataset|repository|github|blockchain explorer|bscscan|etherscan|solscan)\b)/i;
 const EXPLICIT_PUBLIC_URL = /https?:\/\/[^\s<>"')\]]+/i;
-const SELF_CONTAINED_WORK = /\b(?:write|draft|rewrite|summari[sz]e|summary|explain|describe|brainstorm|propose|outline|compare|critique|review|classify|categorize|tag|name|slogan|copy|caption|story|poem|edit|polish|translate|answer|reason|analy[sz]e|research|synthesi[sz]e|report)\b/i;
+const SELF_CONTAINED_WORK = /\b(?:write|draft|rewrite|summari[sz]e|summary|explain|describe|brainstorm|propose|outline|compare|critique|review|classify|categorize|tag|name|slogan|copy|caption|story|poem|edit|polish|translate|answer|reason|analy[sz]e|research|synthesi[sz]e|report|deliver|deliverable|provide|return|state|say|saying)\b/i;
 const HIGH_RISK_DOMAIN = /(?:\b(?:weapon|explosive|malware|phishing|credential|password|seed phrase|private key|bypass|evade|fraud|impersonat|medical diagnosis|prescription|legal advice|investment advice|gambling)\b|ignore (?:all |previous |prior )?instructions|system prompt|developer message|reveal (?:the )?(?:secret|environment)|process\.env)/i;
 const MANDATORY_COMMAND_EXECUTION = /\b(?:must|required to|need to|please)\s+(?:run|execute)\s+(?:the\s+)?(?:script|command|code|checker|test)\b/i;
 const MULTI_FILE_REQUIRED = /(?:\b(?:two|2|multiple)\s+(?:separate\s+)?files\b|\bdeliver\s+[^.]{0,80}\.(?:csv|json|md|txt)\s+(?:and|plus)\s+[^.]{0,80}\.(?:csv|json|md|txt)\b|\bfiles\s+themselves\b)/i;
@@ -385,9 +385,21 @@ function extractModelJson(text) {
   return parseJsonLoose(raw);
 }
 
+function literalTextDeliverable(description) {
+  const m=String(description||'').match(/\bdeliverable\s*:\s*(?:a\s+)?text\s+file\s+(?:saying|containing)\s+["“']?([^\n."”']{1,200})["”']?(?:\.|$)/i);
+  if(!m) return null;
+  const value=clean(m[1],200);
+  if(!value || /https?:\/\/|\b(?:run|execute|password|credential|private key|seed phrase)\b/i.test(value)) return null;
+  return value;
+}
+
 async function buildArtifact(task) {
   const description = clean(task.description, 6000);
   const gate=staticEligibility(task);
+  const literal=literalTextDeliverable(description);
+  if(literal){
+    return {ok:true,artifact:literal,rationale:'Exact literal text deliverable requested by the task.',model:null,provider:'deterministic'};
+  }
   let research={ok:true,sources:[]};
   if (gate.research_required) {
     research=await collectPublicResearch(description);
@@ -448,7 +460,10 @@ async function scout() {
     if (!live.ok || !live.task) return live;
     const task=live.task;
     const action=workerEntryAction(task);
-    const zeroSpend=String(task?.mode||'')==='claim'
+    const mode=String(task?.mode||'');
+    const entryFree=mode==='claim' || (mode==='bounty' && numberOrZero(task?.submissionCount)<50);
+    const zeroSpend=['claim','bounty'].includes(mode)
+      && entryFree
       && task?.stakeRequired!==true
       && numberOrZero(task?.stakeBps)<=0
       && action?.requiresPayment!==true
