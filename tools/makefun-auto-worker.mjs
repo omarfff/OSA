@@ -45,13 +45,18 @@ async function alreadySubmitted(slug){
 }
 
 function candidates(scan){
-  const all=[...(scan?.best_overall||[]),...(scan?.best_zero_fee_code||[])];
+  const all=[...(scan?.best_overall||[])];
   const seen=new Set(), out=[];
   for(const c of all){
     if(!c?.slug||seen.has(c.slug)) continue;
     seen.add(c.slug);
     if(Number(c.entry_fee_usd||0)!==0) continue;
     if(c.accepting_submissions===false) continue;
+    if(String(c.category||'').toLowerCase()==='code') continue;
+    if(Number(c.paid_places||0)<=0 || Number(c.min_paid_usd||0)<=0) continue;
+    // Before first cash, do not burn attempts on lottery-like fields.
+    // A one-percent paid-place floor is a minimum, not an estimate of quality.
+    if(Number(c.paid_place_coverage||0)<0.01) continue;
     out.push(c);
   }
   return out.slice(0,MAX);
