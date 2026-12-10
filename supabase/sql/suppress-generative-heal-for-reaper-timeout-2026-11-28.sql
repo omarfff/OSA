@@ -23,6 +23,17 @@ begin
      or coalesce(v.metadata->>'purpose','') ilike '%self healing%'
   then return false; end if;
 
+  -- Ad-hoc SSH bridge shell commands without company ownership/purpose are
+  -- diagnostics/control-plane probes, not evidence that repository code is bad.
+  if v.requested_by='osa-ssh-bridge'
+     and v.operation='shell'
+     and nullif(v.metadata->>'purpose','') is null
+     and nullif(v.metadata->>'company_task_id','') is null
+     and nullif(v.metadata->>'task_key','') is null
+  then
+    return false;
+  end if;
+
   if coalesce(v.metadata->>'reaped_by','')='public.osa_reap_stuck_vps_tasks'
      and coalesce(v.last_error,'') like 'RUNNER_STUCK_TIMEOUT:%'
   then
