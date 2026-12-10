@@ -52,7 +52,8 @@ function candidates(scan){
     seen.add(c.slug);
     if(Number(c.entry_fee_usd||0)!==0) continue;
     if(c.accepting_submissions===false) continue;
-    if(String(c.category||'').toLowerCase()==='code') continue;
+    if(String(c.category||'').toLowerCase()!=='growth') continue;
+    if(c.prerequisites!=null && JSON.stringify(c.prerequisites)!=='{}' && JSON.stringify(c.prerequisites)!=='[]') continue;
     if(Number(c.paid_places||0)<=0 || Number(c.min_paid_usd||0)<=0) continue;
     // Before first cash, do not burn attempts on lottery-like fields.
     // A one-percent paid-place floor is a minimum, not an estimate of quality.
