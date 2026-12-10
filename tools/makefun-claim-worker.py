@@ -143,8 +143,13 @@ def main()->int:
         out.update(owner_action_required=True,blocker="write_gate_closed")
         print(json.dumps(out,separators=(",",":"))); return 0
     us_person=os.getenv("OSA_MAKEFUN_US_PERSON","").strip().lower()
-    if us_person not in {"yes","no"}:
-        out.update(owner_action_required=True,blocker="tax_status_not_configured",required_setting="OSA_MAKEFUN_US_PERSON=yes|no")
+    tax_status_confirmed=os.getenv("OSA_MAKEFUN_TAX_STATUS_CONFIRMED","").strip()=="1"
+    if us_person not in {"yes","no"} or not tax_status_confirmed:
+        out.update(
+            owner_action_required=True,
+            blocker="tax_status_not_explicitly_confirmed",
+            required_setting="OSA_MAKEFUN_US_PERSON=yes|no plus OSA_MAKEFUN_TAX_STATUS_CONFIRMED=1",
+        )
         print(json.dumps(out,separators=(",",":"))); return 0
     signer=signer_file()
     out["claim_attempted"]=True
