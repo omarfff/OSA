@@ -194,7 +194,11 @@ def simple_text_supported(detail: dict) -> bool:
     unsupported = (
         "image", "picture", "screenshot", "photo", "photograph", "png", "jpg",
         "jpeg", "gif", "video", "badge", "streak", "mint", "token id",
+        "main.py", "/input/", "/output/", "hidden test", "cpu time",
+        "fastest solver", "shortest-path solver", "python solver", "benchmark",
     )
+    if str(detail.get("category") or "").strip().lower() == "code":
+        return False
     if any(word in text for word in unsupported):
         return False
     # The current harness writes exactly one line to entry.txt. Do not let an
