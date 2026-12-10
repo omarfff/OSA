@@ -42,3 +42,17 @@ test('make.fun claim requires explicit tax-status confirmation', async()=>{
   assert.match(x,/OSA_MAKEFUN_TAX_STATUS_CONFIRMED/);
   assert.match(x,/tax_status_not_explicitly_confirmed/);
 });
+
+
+test('text-only make.fun worker blocks code contests', async()=>{
+  const x=await src('tools/makefun-worker.py');
+  assert.match(x,/category.*code/);
+  assert.match(x,/fastest solver/);
+});
+
+test('make.fun auto-worker rejects lottery-like paid coverage', async()=>{
+  const x=await src('tools/makefun-auto-worker.mjs');
+  assert.match(x,/paid_place_coverage/);
+  assert.match(x,/<0\.01/);
+  assert.doesNotMatch(x,/best_zero_fee_code\|\|/);
+});
