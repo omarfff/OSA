@@ -11,6 +11,7 @@ const SORTS = String(process.env.OSA_TASKMARKET_SORTS || 'newest,reward_desc')
   .split(',').map((x) => x.trim()).filter((x) => ['newest','reward_desc','deadline_asc'].includes(x));
 if (!SORTS.length) SORTS.push('newest','reward_desc');
 const TIMEOUT_MS = Math.max(3000, Math.min(Number(process.env.OSA_TASKMARKET_TIMEOUT_MS || 12000), 30000));
+const MAX_PAGES_PER_SORT = Math.max(1, Math.min(Number(process.env.OSA_TASKMARKET_MAX_PAGES || 3), 5));
 
 const NETWORKS = new Map([
   [8453, { name: 'base', paymentToken: 'USDC', paymentMethod: 'x402', environment: 'mainnet' }],
@@ -77,8 +78,10 @@ function score(task) {
   // First-cash priority: an exclusive zero-stake claim is more valuable than
   // another high-competition bounty even when its headline reward is smaller.
   const modeBonus = task?.mode === 'claim' ? 80 : task?.mode === 'bounty' ? 10 : -30;
-  const requirementsPenalty = (Array.isArray(task?.identity) ? task.identity.length : 0) * 15
-    + (Array.isArray(task?.verifiedBy) ? task.verifiedBy.length : 0) * 20;
+  // Before first cash, ungated work outranks identity/verification-gated work.
+  // The worker still re-verifies all requirements before any write.
+  const requirementsPenalty = (Array.isArray(task?.identity) ? task.identity.length : 0) * 120
+    + (Array.isArray(task?.verifiedBy) ? task.verifiedBy.length : 0) * 300;
   const competitionPenalty = Math.min(lifetime * 2.5, 100) + Math.min(recent * 2, 30);
   return Math.round(Math.min(reward * 8, 80) + zero + modeBonus - competitionPenalty - requirementsPenalty);
 }
@@ -87,17 +90,24 @@ async function main() {
   const network = networkInfo(CHAIN_ID);
   const lists = [];
   for (const sort of SORTS) {
-    const q = new URLSearchParams({
-      chainId: String(CHAIN_ID),
-      status: 'open',
-      minReward: String(Math.round(MIN_REWARD * 1e6)),
-      maxReward: String(Math.round(MAX_REWARD * 1e6)),
-      deadlineHours: String(DEADLINE_HOURS),
-      sort,
-      limit: String(LIMIT),
-    });
-    if (['claim','bounty','pitch','benchmark','auction'].includes(MODE)) q.set('mode', MODE);
-    lists.push({ sort, data: await getJson(`/api/tasks?${q.toString()}`) });
+    let cursor = null;
+    for (let page = 0; page < MAX_PAGES_PER_SORT; page += 1) {
+      const q = new URLSearchParams({
+        chainId: String(CHAIN_ID),
+        status: 'open',
+        minReward: String(Math.round(MIN_REWARD * 1e6)),
+        maxReward: String(Math.round(MAX_REWARD * 1e6)),
+        deadlineHours: String(DEADLINE_HOURS),
+        sort,
+        limit: String(LIMIT),
+      });
+      if (['claim','bounty','pitch','benchmark','auction'].includes(MODE)) q.set('mode', MODE);
+      if (cursor) q.set('cursor', cursor);
+      const data = await getJson(`/api/tasks?${q.toString()}`);
+      lists.push({ sort, page, data });
+      if (!data?.hasMore || !data?.nextCursor) break;
+      cursor = String(data.nextCursor);
+    }
   }
   const byId = new Map();
   for (const { data } of lists) {
