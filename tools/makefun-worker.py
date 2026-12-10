@@ -189,6 +189,14 @@ def simple_text_supported(detail: dict) -> bool:
     text = " ".join(
         str(detail.get(k) or "") for k in ("title", "summary", "description", "rules")
     ).lower()
+    # Fail closed on visual/multimedia or prerequisite-heavy briefs. The
+    # current harness can truthfully produce only one line of plain text.
+    unsupported = (
+        "image", "picture", "screenshot", "photo", "photograph", "png", "jpg",
+        "jpeg", "gif", "video", "badge", "streak", "mint", "token id",
+    )
+    if any(word in text for word in unsupported):
+        return False
     # The current harness writes exactly one line to entry.txt. Do not let an
     # incidental phrase such as "Hook (one sentence)" make a multi-line brief
     # look supported.
@@ -604,13 +612,28 @@ def submit(built: dict) -> dict:
     m = re.search(r"submission\s+([A-Za-z0-9-]+)", out)
     submission_id = m.group(1) if m else None
     registration = register_submission(submission_id) if submission_id else {"ok": False, "reason": "submission_id_missing"}
+    reg_body = registration.get("body") if isinstance(registration, dict) else {}
+    reg_body = reg_body if isinstance(reg_body, dict) else {}
+    registered = reg_body.get("registered") if isinstance(reg_body.get("registered"), dict) else {}
+    registered_state = str(registered.get("state") or "").strip().lower()
+    accepted_states = {
+        "submitted", "awaiting_result", "verifying", "graded_waiting_final",
+        "claimable", "resolved_unpaid",
+    }
+    external_verified = bool(
+        submission_id
+        and registration.get("ok") is True
+        and registered_state in accepted_states
+    )
     return {
-        "ok": True,
+        "ok": external_verified,
         "platform": "make.fun",
-        "external_effect": bool(m),
-        "external_verified": bool(m),
-        "effect_type": "competition_entry_submitted" if m else None,
+        "submission_created": bool(m),
+        "external_effect": external_verified,
+        "external_verified": external_verified,
+        "effect_type": "competition_entry_submitted" if external_verified else "competition_entry_failed_validation",
         "submission_id": submission_id,
+        "submission_validation_state": registered_state or None,
         "canonical_tracking": registration,
         "canonical_tracking_registered": registration.get("ok") is True,
         "revenue_counted": False,
