@@ -30,6 +30,32 @@ function parse(text){
   try{return JSON.parse(String(text||'').trim())}catch{return null}
 }
 
+async function competitionDetail(slug){
+  try{
+    const r=await fetch('https://make.fun/api/competitions/'+encodeURIComponent(slug),{
+      headers:{accept:'application/json','user-agent':'OSA-MakeFun-Auto-Worker/2.1'},
+      signal:AbortSignal.timeout(15000)
+    });
+    if(!r.ok) return {ok:false,reason:'competition_detail_http_'+r.status,detail:null};
+    return {ok:true,detail:await r.json()};
+  }catch(e){
+    return {ok:false,reason:'competition_detail_fetch_failed',detail:null,error:String(e?.message||e).slice(0,300)};
+  }
+}
+
+function hiddenPrerequisiteReasons(detail){
+  const text=[
+    detail?.title,detail?.description,detail?.brief,detail?.instructions,
+    detail?.metric,detail?.metricName,detail?.graderPrompt
+  ].filter(Boolean).join('\n');
+  const reasons=[];
+  if(/\b(?:image|picture|photo|screenshot|video|audio|recording|badge image|passport picture)\b/i.test(text)) reasons.push('hidden_media_deliverable');
+  if(/\b(?:mint|badge|token id|tokenid|nft|streak|check[- ]?in|on[- ]?chain|bnb chain|solana|ethereum|wallet linked|wallet address.*checked|contract.*checked)\b/i.test(text)) reasons.push('hidden_onchain_or_account_prerequisite');
+  if(/\b(?:log in|login|sign[- ]?up|create an? account|connect wallet|link wallet|verify identity|kyc)\b/i.test(text)) reasons.push('hidden_account_action');
+  if(/\b(?:post|publish|upload)\b.{0,80}\b(?:twitter|x\.com|discord|telegram|github|website|social|public)\b/i.test(text)) reasons.push('hidden_external_publish');
+  return [...new Set(reasons)];
+}
+
 async function alreadySubmitted(slug){
   if(ALLOW_RESUBMIT) return false;
   try{
@@ -76,6 +102,16 @@ if(scout.code!==0||!scan?.ok){
   let success=null;
   try{
     for(const c of candidates(scan)){
+      const inspected=await competitionDetail(c.slug);
+      if(!inspected.ok){
+        attempts.push({slug:c.slug,title:c.title,reward_usd:c.reward_usd,submissions:c.submissions,skipped:true,reason:inspected.reason||'competition_detail_unavailable'});
+        continue;
+      }
+      const hidden=hiddenPrerequisiteReasons(inspected.detail);
+      if(hidden.length){
+        attempts.push({slug:c.slug,title:c.title,reward_usd:c.reward_usd,submissions:c.submissions,skipped:true,reason:'hidden_prerequisite_gate',hidden_reasons:hidden});
+        continue;
+      }
       if(await alreadySubmitted(c.slug)){
         attempts.push({slug:c.slug,title:c.title,reward_usd:c.reward_usd,submissions:c.submissions,skipped:true,reason:'existing_osa_submission'});
         continue;
