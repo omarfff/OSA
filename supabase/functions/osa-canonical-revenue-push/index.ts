@@ -37,7 +37,7 @@ Deno.serve(async(req:Request)=>{
         from public.payment_events e
         join public.osa_crypto_orders o on o.tx_hash=e.payment_id and o.status='verified'
         where e.provider='direct_usdc' and e.payment_id is not null
-          and coalesce(e.credits_delta,0)>0 and e.status in ('fulfilled','pending_claim')
+          and coalesce(e.credits_delta,0)>0 and e.status='fulfilled'
       ),
       x402 as (
         select id,price_usd,settlement_tx,created_at
