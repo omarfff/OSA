@@ -74,3 +74,76 @@ test('claim-only scout defines MODE and sends mode=claim to discovery', async ()
     await new Promise(resolve=>server.close(resolve));
   }
 });
+
+
+test('scout follows nextCursor and can surface an ungated later-page task', async () => {
+  const seen=[];
+  const gated='0x'+'b'.repeat(64);
+  const ungated='0x'+'c'.repeat(64);
+  const server=http.createServer((req,res)=>{
+    const u=new URL(req.url,'http://127.0.0.1');
+    seen.push(u);
+    res.setHeader('content-type','application/json');
+    if(u.pathname==='/api/tasks'){
+      const cursor=u.searchParams.get('cursor');
+      if(!cursor){
+        res.end(JSON.stringify({tasks:[{
+          id:gated,chainId:4217,referenceCode:'TSK-GATED',mode:'bounty',status:'open',
+          reward:'35000000',netReward:'35000000',submissionCount:1,recentActivityCount:0,
+          stakeRequired:false,stakeBps:0,identity:[],verifiedBy:['tap:identity:verified']
+        }],hasMore:true,nextCursor:'page-2'}));
+      }else{
+        res.end(JSON.stringify({tasks:[{
+          id:ungated,chainId:4217,referenceCode:'TSK-UNGATED',mode:'bounty',status:'open',
+          reward:'1000000',netReward:'1000000',submissionCount:0,recentActivityCount:0,
+          stakeRequired:false,stakeBps:0,identity:[],verifiedBy:[]
+        }],hasMore:false,nextCursor:null}));
+      }
+      return;
+    }
+    if(u.pathname===`/api/tasks/${ungated}`){
+      res.end(JSON.stringify({
+        id:ungated,chainId:4217,referenceCode:'TSK-UNGATED',mode:'bounty',status:'open',
+        reward:'1000000',netReward:'1000000',submissionCount:0,recentActivityCount:0,
+        stakeRequired:false,stakeBps:0,identity:[],verifiedBy:[],
+        description:'Write a concise product summary from the facts supplied in this task description only.',
+        pendingActions:[{role:'worker',action:'submit',requiresPayment:false,paymentAmount:null}],
+        submissionWindowOpen:true
+      }));
+      return;
+    }
+    if(u.pathname===`/api/tasks/${gated}`){
+      res.end(JSON.stringify({
+        id:gated,chainId:4217,referenceCode:'TSK-GATED',mode:'bounty',status:'open',
+        reward:'35000000',netReward:'35000000',submissionCount:1,recentActivityCount:0,
+        stakeRequired:false,stakeBps:0,identity:[],verifiedBy:['tap:identity:verified'],
+        description:'Write a concise product summary from the supplied facts.',
+        pendingActions:[{role:'worker',action:'submit',requiresPayment:false,paymentAmount:null}],
+        submissionWindowOpen:true
+      }));
+      return;
+    }
+    res.statusCode=404; res.end('{}');
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try{
+    const {port}=server.address();
+    const r=await runScout({
+      OSA_TASKMARKET_API:`http://127.0.0.1:${port}`,
+      OSA_TASKMARKET_MODE:'bounty',
+      OSA_TASKMARKET_NETWORK:'tempo',
+      OSA_TASKMARKET_CHAIN_ID:'4217',
+      OSA_TASKMARKET_SORTS:'newest',
+      OSA_TASKMARKET_LIMIT:'10',
+      OSA_TASKMARKET_MAX_PAGES:'3',
+      OSA_TASKMARKET_TIMEOUT_MS:'5000'
+    });
+    assert.equal(r.code,0,r.err);
+    const body=JSON.parse(r.out);
+    assert.equal(body.ok,true);
+    assert.ok(seen.some(u=>u.searchParams.get('cursor')==='page-2'));
+    assert.equal(body.candidates[0].id,ungated);
+  } finally {
+    await new Promise(resolve=>server.close(resolve));
+  }
+});
