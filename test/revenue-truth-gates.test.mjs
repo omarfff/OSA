@@ -63,3 +63,17 @@ test('make.fun auto-worker prefilters to executable text lane', async()=>{
   assert.match(x,/toLowerCase\(\)!=='growth'/);
   assert.match(x,/c\.prerequisites!=null/);
 });
+
+
+test('TaskMarket literal microtask path bypasses long-form artifact minimum safely', async()=>{
+  const x=await src('tools/taskmarket-worker.mjs');
+  assert.match(x,/literalTextDeliverable/);
+  assert.match(x,/Exact literal text deliverable requested by the task/);
+  assert.match(x,/deliver\|deliverable\|provide/);
+});
+
+test('targeted free TaskMarket bounty is classified as zero-spend', async()=>{
+  const x=await src('tools/taskmarket-worker.mjs');
+  assert.match(x,/mode==='bounty' && numberOrZero\(task\?\.submissionCount\)<50/);
+  assert.match(x,/\['claim','bounty'\]\.includes\(mode\)/);
+});
