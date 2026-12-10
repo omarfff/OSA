@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+async function src(path){ return await readFile(new URL('../'+path, import.meta.url),'utf8'); }
+
+test('make.fun failed submissions are terminal', async()=>{
+  const s=await src('supabase/functions/osa-makefun-result-watch/index.ts');
+  assert.match(s,/TERMINAL_FAILURES/);
+  assert.match(s,/submission_failed/);
+  assert.match(s,/state!==["']submission_failed["']/);
+});
+
+test('make.fun worker requires external readback verification', async()=>{
+  const s=await src('tools/makefun-worker.py');
+  assert.match(s,/submission_validation_state/);
+  assert.match(s,/external_verified = bool/);
+  assert.match(s,/competition_entry_failed_validation/);
+});
+
+test('make.fun auto worker does not equate id creation with success', async()=>{
+  const s=await src('tools/makefun-auto-worker.mjs');
+  assert.match(s,/submission\.external_verified===true/);
+  assert.match(s,/competition_entry_verified/);
+});
+
+test('TaskMarket watcher backs off after 429', async()=>{
+  const s=await src('supabase/functions/osa-taskmarket-settlement-watch/index.ts');
+  assert.match(s,/rate_limited_until/);
+  assert.match(s,/Math\.max\(e\.retryAfterMs,60\*60_000\)/);
+});
+
+test('canonical revenue excludes pending claims', async()=>{
+  const s=await src('supabase/functions/osa-canonical-revenue-push/index.ts');
+  assert.match(s,/e\.status='fulfilled'/);
+  assert.doesNotMatch(s,/e\.status in \('fulfilled','pending_claim'\)/);
+});
