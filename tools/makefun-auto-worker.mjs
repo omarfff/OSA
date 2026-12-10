@@ -84,19 +84,24 @@ if(scout.code!==0||!scan?.ok){
         slug:c.slug,title:c.title,reward_usd:c.reward_usd,submissions:c.submissions,
         returncode:r.code,error:parsed?.error||null,
         external_effect:submission.external_effect===true,
+        external_verified:submission.external_verified===true,
         submission_id:submission.submission_id||null,
+        submission_validation_state:submission.submission_validation_state||null,
         stderr:r.stderr.slice(-1200)
       });
-      if(r.code===0 && submission.external_effect===true && submission.submission_id){
+      if(r.code===0 && submission.external_effect===true && submission.external_verified===true && submission.submission_id){
         success={candidate:c,result:parsed};
         break;
       }
-      if(r.code===0) break;
+      // A platform-created but unverified submission must never be called a
+      // success. Continue only when the platform explicitly terminalized it;
+      // otherwise stop this run to avoid duplicate/spam submissions.
+      if(submission.submission_id && submission.submission_validation_state!=="submission_failed") break;
     }
     if(success){
       console.log(JSON.stringify({
         ok:true,platform:'make.fun',external_effect:true,external_verified:true,
-        business_outcome:'competition_entry_submitted',
+        business_outcome:'competition_entry_verified',
         submission_id:success.result.submission.submission_id,
         candidate:success.candidate,revenue_counted:false,payment_received:false,attempts
       },null,2));
