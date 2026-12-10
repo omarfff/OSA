@@ -77,3 +77,10 @@ test('targeted free TaskMarket bounty is classified as zero-spend', async()=>{
   assert.match(x,/mode==='bounty' && numberOrZero\(task\?\.submissionCount\)<50/);
   assert.match(x,/\['claim','bounty'\]\.includes\(mode\)/);
 });
+
+
+test('TaskMarket CLI data envelope is unwrapped before live eligibility checks', async()=>{
+  const x=await src('tools/taskmarket-worker.mjs');
+  assert.match(x,/value\.data\?\.task/);
+  assert.match(x,/if \(value\.data && typeof value\.data === 'object'\) return value\.data/);
+});
