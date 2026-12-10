@@ -92,3 +92,13 @@ test('TaskMarket rejects unverified GitHub PR prerequisites before artifact work
   assert.match(x,/formal\\s\+proof\\s\+credit/);
   assert.match(x,/workparty/);
 });
+
+
+test('make.fun auto-worker inspects full brief for hidden prerequisites', async()=>{
+  const x=await src('tools/makefun-auto-worker.mjs');
+  assert.match(x,/competitionDetail/);
+  assert.match(x,/hiddenPrerequisiteReasons/);
+  assert.match(x,/hidden_media_deliverable/);
+  assert.match(x,/hidden_onchain_or_account_prerequisite/);
+  assert.match(x,/hidden_prerequisite_gate/);
+});
