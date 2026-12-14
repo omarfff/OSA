@@ -136,3 +136,13 @@ test('make.fun auto-worker scans full zero-fee non-code lane before build cap', 
   assert.match(worker,/scan\?\.zero_fee_non_code/);
   assert.match(worker,/buildAttempts>=MAX/);
 });
+
+
+test('make.fun simple-text gate allows the standard main.py and /output interface', async()=>{
+  const x=await src('tools/makefun-worker.py');
+  const block=x.slice(x.indexOf('unsupported = ('),x.indexOf('if str(detail.get("category")'));
+  assert.doesNotMatch(block,/"main\.py"/);
+  assert.doesNotMatch(block,/"\/output\/"/);
+  assert.match(block,/"hidden test"/);
+  assert.match(block,/"fastest solver"/);
+});
