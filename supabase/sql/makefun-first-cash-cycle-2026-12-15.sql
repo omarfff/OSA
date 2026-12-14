@@ -1,0 +1,116 @@
+-- Dedicated make.fun first-cash hunter — 2026-12-15
+-- Polls zero-fee production opportunities frequently before first verified cash.
+-- The downstream worker may submit at most one externally verified entry per run.
+-- A submission is never revenue; settlement remains governed by the result watcher,
+-- fail-closed claim sweep, settlement verifier, and canonical revenue bridge.
+
+create or replace function osa_company.makefun_first_cash_cycle()
+returns jsonb
+language plpgsql
+set search_path to ''
+as $function$
+declare
+  exec_id uuid;
+  job_id uuid;
+  v_revenue numeric := 0;
+  recent_effect uuid;
+begin
+  select coalesce(nullif(metadata #>> '{canonical_revenue_bridge,verified_external_revenue_usd}','')::numeric,0)
+    into v_revenue
+  from osa_company.company_state
+  where singleton=true;
+
+  if v_revenue > 0 then
+    return jsonb_build_object(
+      'state','first_cash_reached',
+      'verified_external_revenue_usd',v_revenue,
+      'environment','mainnet','sandbox',false
+    );
+  end if;
+
+  select q.id into job_id
+  from public.osa_vps_tasks q
+  where q.requested_by='osa_company.makefun_first_cash'
+    and q.requested_at > now()-interval '10 minutes'
+    and q.state in ('queued','running')
+  order by q.requested_at desc
+  limit 1;
+
+  if job_id is not null then
+    return jsonb_build_object('state','already_in_flight','vps_task_id',job_id);
+  end if;
+
+  select q.id into recent_effect
+  from public.osa_vps_tasks q
+  where q.requested_by='osa_company.makefun_first_cash'
+    and q.completed_at > now()-interval '90 minutes'
+    and q.state='succeeded'
+    and coalesce(q.stdout,'') ~ '"external_effect"[^\n]{0,80}(true|\\true)'
+  order by q.completed_at desc
+  limit 1;
+
+  if recent_effect is not null then
+    return jsonb_build_object(
+      'state','recent_verified_submission_cooldown',
+      'vps_task_id',recent_effect,
+      'cooldown_minutes',90
+    );
+  end if;
+
+  select a.id into exec_id
+  from public.osa_vps_agents a
+  where a.status='online'
+    and coalesce(a.metadata->>'role','')='controller'
+    and a.last_seen > now()-interval '5 minutes'
+  order by a.last_seen desc
+  limit 1;
+
+  if exec_id is null then
+    return jsonb_build_object('state','no_live_controller');
+  end if;
+
+  insert into public.osa_vps_tasks(
+    agent_id,command,cwd,timeout_sec,state,operation,risk_level,
+    requested_at,requested_by,max_retries,attempt,idempotency_key,
+    expires_at,metadata
+  ) values(
+    exec_id,
+    'set -Eeuo pipefail
+cd /opt/osa/gitops/OSA
+export OSA_AGENT_ALLOW_WRITE=1
+export OSA_MAKEFUN_AUTO_MAX_CANDIDATES=12
+node tools/makefun-auto-worker.mjs',
+    '/opt/osa/gitops/OSA',
+    480,'queued','shell','medium',
+    now(),'osa_company.makefun_first_cash',1,0,
+    'makefun-first-cash-'||floor(extract(epoch from now())/300)::bigint,
+    now()+interval '10 minutes',
+    jsonb_build_object(
+      'purpose','hunt and submit at most one truthful zero-fee make.fun entry toward first verified external cash',
+      'environment','mainnet','sandbox',false,'test',false,
+      'financial_outflow',false,'entry_fee_usd_max',0,
+      'incoming_revenue_only',true,'external_effect_allowed',true,
+      'goal','first_verified_external_cash','psychiatry_excluded',true
+    )
+  )
+  returning id into job_id;
+
+  return jsonb_build_object(
+    'state','enqueued','vps_task_id',job_id,
+    'environment','mainnet','sandbox',false,'entry_fee_usd_max',0
+  );
+end
+$function$;
+
+do $do$
+declare jid bigint;
+begin
+  select jobid into jid from cron.job where jobname='osa-company-makefun-first-cash' limit 1;
+  if jid is not null then perform cron.unschedule(jid); end if;
+  perform cron.schedule(
+    'osa-company-makefun-first-cash',
+    '*/5 * * * *',
+    $cron$select osa_company.makefun_first_cash_cycle();$cron$
+  );
+end
+$do$;
