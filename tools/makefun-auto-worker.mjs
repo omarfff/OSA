@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const MAX=Math.max(1,Math.min(Number(process.env.OSA_MAKEFUN_AUTO_MAX_CANDIDATES||12),20));
-const MIN_FREE_COVERAGE=Math.max(0,Math.min(Number(process.env.OSA_MAKEFUN_MIN_FREE_PAID_COVERAGE||0.0005),1));
+const MIN_FREE_COVERAGE=Math.max(0,Math.min(Number(process.env.OSA_MAKEFUN_MIN_FREE_PAID_COVERAGE||0.0003),1));
 const ACCOUNT_HANDLE=String(process.env.OSA_MAKEFUN_HANDLE||'quiet-condor-44-7254').toLowerCase();
 const ALLOW_RESUBMIT=String(process.env.OSA_MAKEFUN_ALLOW_RESUBMIT||'')==='1';
 const STANDING=String(process.env.OSA_STANDING_OWNER_DIRECTIVE||
