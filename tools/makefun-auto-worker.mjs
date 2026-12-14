@@ -72,7 +72,7 @@ async function alreadySubmitted(slug){
 }
 
 function candidates(scan){
-  const all=[...(scan?.best_overall||[])];
+  const all=[...(scan?.zero_fee_non_code||[]),...(scan?.best_overall||[])];
   const seen=new Set(), out=[];
   for(const c of all){
     if(!c?.slug||seen.has(c.slug)) continue;
@@ -92,7 +92,7 @@ function candidates(scan){
     if(Number(c.paid_place_coverage||0)<MIN_FREE_COVERAGE) continue;
     out.push(c);
   }
-  return out.slice(0,MAX);
+  return out;
 }
 
 const scout=await run('node',['tools/makefun-scout.mjs'],{timeoutMs:45000});
@@ -106,6 +106,7 @@ if(scout.code!==0||!scan?.ok){
   await fs.writeFile(promptFile,STANDING+'\n',{mode:0o600});
   const attempts=[];
   let success=null;
+  let buildAttempts=0;
   try{
     for(const c of candidates(scan)){
       const inspected=await competitionDetail(c.slug);
@@ -122,6 +123,8 @@ if(scout.code!==0||!scan?.ok){
         attempts.push({slug:c.slug,title:c.title,reward_usd:c.reward_usd,submissions:c.submissions,skipped:true,reason:'existing_osa_submission'});
         continue;
       }
+      if(buildAttempts>=MAX) break;
+      buildAttempts+=1;
       const r=await run('python3',[
         'tools/makefun-worker.py','--competition',String(c.slug),
         '--owner-prompt-file',promptFile,'--submit'
