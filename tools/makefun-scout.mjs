@@ -49,9 +49,12 @@ const rows=items.map(c=>{
   .sort((a,b)=>b.score-a.score);
 
 const zeroFeeCode=rows.filter(x=>x.entry_fee_usd===0 && x.category.toLowerCase()==='code');
+const zeroFeeNonCode=rows.filter(x=>x.entry_fee_usd===0 && x.category.toLowerCase()!=='code');
 process.stdout.write(JSON.stringify({
   ok:true,source:BASE+'/api/competitions?status=open',
   platform:'make.fun',external_effect:false,
   open_count:rows.length,zero_fee_code_count:zeroFeeCode.length,
-  best_zero_fee_code:zeroFeeCode.slice(0,10),best_overall:rows.slice(0,50)
+  best_zero_fee_code:zeroFeeCode.slice(0,10),
+  zero_fee_non_code:zeroFeeNonCode,
+  best_overall:rows.slice(0,50)
 },null,2)+'\n');
