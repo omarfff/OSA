@@ -20,7 +20,7 @@ class HttpStatusError extends Error{
   }
 }
 async function fetchJson(url:string){
-  const r=await fetch(url,{headers:{accept:"application/json","user-agent":"OSA-TaskMarket-Settlement-Watch/3.0"},signal:AbortSignal.timeout(15000)});
+  const r=await fetch(url,{headers:{accept:"application/json","user-agent":"OSA-TaskMarket-Settlement-Watch/3.1"},signal:AbortSignal.timeout(15000)});
   if(!r.ok){
     const retry=Number(r.headers.get("retry-after")||"0");
     throw new HttpStatusError(r.status,url,Number.isFinite(retry)&&retry>0?retry*1000:0);
@@ -94,7 +94,7 @@ Deno.serve(async(req:Request)=>{
       if(!mainnet){
         await db.from("osa_market_receivables").update({
           state:"blocked_non_mainnet",last_checked_at:new Date().toISOString(),next_check_at:null,
-          metadata:{...(rec.metadata||{}),chain_id:chainId,environment:"non_mainnet_or_unsupported",sandbox:true}
+          metadata:{...(rec.metadata||{}),chain_id:chainId,environment:"non_mainnet_or_unsupported",sandbox:true,last_error:null,rate_limited:false,rate_limited_until:null}
         }).eq("id",rec.id);
         results.push({submission_id:rec.submission_id,state:"blocked_non_mainnet",chain_id:chainId});
         continue;
@@ -113,7 +113,7 @@ Deno.serve(async(req:Request)=>{
         await db.from("osa_market_receivables").update({
           state:nextState,last_checked_at:new Date().toISOString(),
           next_check_at:terminalNoAward?null:new Date(Date.now()+15*60_000).toISOString(),
-          metadata:{...(rec.metadata||{}),chain_id:chainId,task_status:task?.status??null,phase:task?.phase??null,award_count:awards.length,environment:"mainnet",sandbox:false,test:false}
+          metadata:{...(rec.metadata||{}),chain_id:chainId,task_status:task?.status??null,phase:task?.phase??null,award_count:awards.length,environment:"mainnet",sandbox:false,test:false,last_error:null,rate_limited:false,rate_limited_until:null}
         }).eq("id",rec.id);
         results.push({submission_id:rec.submission_id,state:nextState,task_status:task?.status??null});
         continue;
@@ -126,7 +126,7 @@ Deno.serve(async(req:Request)=>{
         await db.from("osa_market_receivables").update({
           state:"awarded",last_checked_at:new Date().toISOString(),
           next_check_at:new Date(Date.now()+2*60_000).toISOString(),
-          metadata:{...(rec.metadata||{}),chain_id:chainId,award_rank:award?.rank??null,environment:"mainnet",sandbox:false,test:false}
+          metadata:{...(rec.metadata||{}),chain_id:chainId,award_rank:award?.rank??null,environment:"mainnet",sandbox:false,test:false,last_error:null,rate_limited:false,rate_limited_until:null}
         }).eq("id",rec.id);
         results.push({submission_id:rec.submission_id,state:"awarded_waiting_settlement"});
         continue;
@@ -180,7 +180,7 @@ Deno.serve(async(req:Request)=>{
       await db.from("osa_market_receivables").update({
         state:"settled",award_amount_usd:amountUsd,settlement_tx:tx.toLowerCase(),settled_at:settledAt,
         last_checked_at:new Date().toISOString(),next_check_at:null,
-        metadata:{...(rec.metadata||{}),chain_id:chainId,environment:"mainnet",sandbox:false,test:false,settlement_verified:true,award_rank:award?.rank??null}
+        metadata:{...(rec.metadata||{}),chain_id:chainId,environment:"mainnet",sandbox:false,test:false,settlement_verified:true,award_rank:award?.rank??null,last_error:null,rate_limited:false,rate_limited_until:null}
       }).eq("id",rec.id);
       results.push({submission_id:rec.submission_id,state:"settled",amount_usd:amountUsd,currency:mainnet.currency,settlement_tx:tx.toLowerCase()});
     }catch(e){
