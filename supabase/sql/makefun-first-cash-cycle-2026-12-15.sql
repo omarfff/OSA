@@ -61,10 +61,11 @@ begin
 
   select q.id into recent_effect
   from public.osa_vps_tasks q
-  where q.requested_by='osa_company.makefun_first_cash'
-    and q.completed_at > now()-interval '90 minutes'
+  where q.completed_at > now()-interval '90 minutes'
     and q.state='succeeded'
-    and coalesce(q.stdout,'') ~ '"external_effect"[^\n]{0,80}(true|\\true)'
+    and coalesce(q.stdout,'') ilike '%make.fun%'
+    and coalesce(q.stdout,'') ilike '%competition_entry_submitted%'
+    and coalesce(q.stdout,'') ilike '%external_verified%'
   order by q.completed_at desc
   limit 1;
 
