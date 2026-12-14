@@ -119,3 +119,11 @@ test('make.fun first-cash cron uses Gemini on zero-fee text lane', async()=>{
   assert.match(x,/gemini-3\.5-flash-lite/);
   assert.match(x,/entry_fee_usd_max/);
 });
+
+
+test('make.fun first-cash cron serializes same-bucket retries', async()=>{
+  const x=await src('supabase/sql/makefun-first-cash-cycle-2026-12-15.sql');
+  assert.match(x,/pg_advisory_xact_lock/);
+  assert.match(x,/idempotency_key=idem_key/);
+  assert.match(x,/already_ran_this_bucket/);
+});
