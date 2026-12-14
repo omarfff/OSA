@@ -3,7 +3,7 @@
 Bounded make.fun revenue worker.
 
 Purpose:
-- Build one truthful, zero-fee make.fun entry from a real multi-turn local model session.
+- Build one truthful, zero-fee make.fun entry from a real multi-turn recorded model session.
 - Refuse paid entry fees, prerequisites the worker cannot verify, missing owner prompt, missing signer, or transcript/bundle failures.
 - Submit only when both --submit and OSA_AGENT_ALLOW_WRITE=1 are present.
 - Never count a submission as revenue; canonical settlement is verified elsewhere.
@@ -24,11 +24,13 @@ import sys
 import time
 import urllib.request
 import urllib.error
+import urllib.parse
 
 BASE = "https://make.fun"
-MODEL = os.getenv("OSA_MAKEFUN_MODEL", "qwen3.5:0.8b")
+PROVIDER = os.getenv("OSA_MAKEFUN_PROVIDER", "ollama").strip().lower()
+MODEL = os.getenv("OSA_MAKEFUN_MODEL", "gemini-3.5-flash-lite" if PROVIDER == "gemini" else "qwen3.5:0.8b")
 OLLAMA = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
-PROVIDER = os.getenv("OSA_MAKEFUN_PROVIDER", "ollama")
+GEMINI_API_KEY = os.getenv("OSA_GEMINI_API_KEY") or os.getenv("GEMINI_API_KEY") or ""
 MODEL_TIMEOUT = int(os.getenv("OSA_MAKEFUN_MODEL_TIMEOUT", "45"))
 ROOT = Path(os.getenv("OSA_MAKEFUN_WORKSPACE", "/opt/osa/workspace/revenue/makefun"))
 RESULT_WATCH_URL = os.getenv(
@@ -109,9 +111,7 @@ def signer_file() -> Path:
     raise RuntimeError("makefun_signer_missing")
 
 
-def model_turn(api_messages: list[dict], instruction: str, action: str) -> tuple[dict, dict]:
-    api_messages.append({"role": "user", "content": instruction})
-    needs_line = action in {"write", "revise", "finalize"}
+def _ollama_turn(api_messages: list[dict], needs_line: bool) -> tuple[str, dict]:
     payload = {
         "model": MODEL,
         "messages": api_messages,
@@ -151,14 +151,100 @@ def model_turn(api_messages: list[dict], instruction: str, action: str) -> tuple
         "input_tokens": int(data.get("prompt_eval_count") or 0),
         "output_tokens": int(data.get("eval_count") or 0),
     }
+    return raw, usage
+
+
+def _gemini_turn(api_messages: list[dict], needs_line: bool) -> tuple[str, dict]:
+    if not GEMINI_API_KEY:
+        raise RuntimeError("gemini_key_missing")
+    system_text = "\n".join(
+        str(m.get("content") or "") for m in api_messages if m.get("role") == "system"
+    ).strip()
+    contents: list[dict] = []
+    for m in api_messages:
+        if m.get("role") == "system":
+            continue
+        role = "model" if m.get("role") == "assistant" else "user"
+        text = str(m.get("content") or "").strip()
+        if not text:
+            continue
+        if contents and contents[-1].get("role") == role:
+            contents[-1]["parts"][0]["text"] += "\n" + text
+        else:
+            contents.append({"role": role, "parts": [{"text": text}]})
+    generation = {
+        "temperature": 0.66 if needs_line else 0.35,
+        "maxOutputTokens": 128 if needs_line else 180,
+    }
+    if needs_line:
+        generation["responseMimeType"] = "application/json"
+    payload: dict = {"contents": contents, "generationConfig": generation}
+    if system_text:
+        payload["systemInstruction"] = {"parts": [{"text": system_text}]}
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        + urllib.parse.quote(MODEL, safe="")
+        + ":generateContent?key="
+        + urllib.parse.quote(GEMINI_API_KEY, safe="")
+    )
+    data = None
+    last_error: Exception | None = None
+    for attempt in range(2):
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode(),
+            headers={"content-type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=MODEL_TIMEOUT) as resp:
+                data = json.load(resp)
+            break
+        except urllib.error.HTTPError as exc:
+            last_error = exc
+            retryable = exc.code == 429 or 500 <= exc.code < 600
+            if attempt == 0 and retryable:
+                time.sleep(2)
+                continue
+            if exc.code == 429:
+                raise RuntimeError("gemini_rate_or_quota_limited") from exc
+            raise RuntimeError(f"gemini_http_{exc.code}") from exc
+        except (TimeoutError, urllib.error.URLError) as exc:
+            last_error = exc
+            if attempt == 0:
+                time.sleep(2)
+                continue
+            raise RuntimeError("gemini_request_timeout_after_retry") from exc
+    if data is None:
+        raise RuntimeError("gemini_request_failed") from last_error
+    raw = "".join(
+        str(p.get("text") or "")
+        for p in (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+    ).strip()
+    usage_meta = data.get("usageMetadata") or {}
+    usage = {
+        "input_tokens": int(usage_meta.get("promptTokenCount") or 0),
+        "output_tokens": int(usage_meta.get("candidatesTokenCount") or 0),
+    }
+    return raw, usage
+
+
+def model_turn(api_messages: list[dict], instruction: str, action: str) -> tuple[dict, dict]:
+    api_messages.append({"role": "user", "content": instruction})
+    needs_line = action in {"write", "revise", "finalize"}
+    if PROVIDER == "gemini":
+        raw, usage = _gemini_turn(api_messages, needs_line)
+    elif PROVIDER == "ollama":
+        raw, usage = _ollama_turn(api_messages, needs_line)
+    else:
+        raise RuntimeError(f"unsupported_model_provider:{PROVIDER}")
     if usage["input_tokens"] <= 0 or usage["output_tokens"] <= 0:
         raise RuntimeError("provider_usage_missing")
     if needs_line:
         try:
             parsed = json.loads(raw)
-        except Exception as exc:
-            raise RuntimeError("model_line_json_invalid") from exc
-        line = str(parsed.get("line") or "").strip()
+            line = str(parsed.get("line") or "").strip()
+        except Exception:
+            line = raw.strip().strip('"')
         obj = {"analysis": f"Generated {action} candidate.", "action": action, "line": line}
     else:
         if not raw:
@@ -312,7 +398,9 @@ def build(slug: str, owner_prompt: str) -> dict:
         "You are building one truthful zero-fee make.fun entry. Never fabricate work, transcripts, payments, or tool results. "
         "Iterate on your own candidate, test it, and revise it. "
         f"Competition: {detail.get('title')}. Summary: {summary} Description: {description[:3000]} "
-        "The final scored text must be one UTF-8 line of 1-140 characters and must satisfy the competition brief."
+        "The final scored text must be one UTF-8 line of 1-140 characters and must satisfy the competition brief. "
+        "For draft, revise and final candidate turns, answer only as JSON with one key named line; "
+        "for init, critique and test turns, answer concise plain text."
     )
     system_file.write_text(system_prompt)
 
@@ -504,8 +592,8 @@ def build(slug: str, owner_prompt: str) -> dict:
 
     session = {
         "session_id": "osa-makefun-" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
-        "harness": "osa-ollama-builder",
-        "harness_version": "1.1.0",
+        "harness": "osa-gemini-builder" if PROVIDER == "gemini" else "osa-ollama-builder",
+        "harness_version": "1.2.0",
         "provider": PROVIDER,
         "model": MODEL,
         "system": system_prompt,

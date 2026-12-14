@@ -102,3 +102,19 @@ test('make.fun auto-worker inspects full brief for hidden prerequisites', async(
   assert.match(x,/hidden_onchain_or_account_prerequisite/);
   assert.match(x,/hidden_prerequisite_gate/);
 });
+
+
+test('make.fun text worker records Gemini provider and usage', async()=>{
+  const x=await src('tools/makefun-worker.py');
+  assert.match(x,/OSA_GEMINI_API_KEY/);
+  assert.match(x,/generateContent/);
+  assert.match(x,/usageMetadata/);
+  assert.match(x,/osa-gemini-builder/);
+});
+
+test('make.fun first-cash cron uses Gemini on zero-fee text lane', async()=>{
+  const x=await src('supabase/sql/makefun-first-cash-cycle-2026-12-15.sql');
+  assert.match(x,/OSA_MAKEFUN_PROVIDER=gemini/);
+  assert.match(x,/gemini-3\.5-flash-lite/);
+  assert.match(x,/entry_fee_usd_max/);
+});
