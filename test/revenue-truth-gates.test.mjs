@@ -50,10 +50,11 @@ test('text-only make.fun worker blocks code contests', async()=>{
   assert.match(x,/fastest solver/);
 });
 
-test('make.fun auto-worker rejects lottery-like paid coverage', async()=>{
+test('make.fun auto-worker keeps a configurable free-entry paid-place floor', async()=>{
   const x=await src('tools/makefun-auto-worker.mjs');
   assert.match(x,/paid_place_coverage/);
-  assert.match(x,/<0\.01/);
+  assert.match(x,/OSA_MAKEFUN_MIN_FREE_PAID_COVERAGE/);
+  assert.match(x,/0\.0005/);
   assert.doesNotMatch(x,/best_zero_fee_code\|\|/);
 });
 
