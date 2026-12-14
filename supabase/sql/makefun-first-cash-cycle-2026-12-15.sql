@@ -14,6 +14,8 @@ declare
   job_id uuid;
   v_revenue numeric := 0;
   recent_effect uuid;
+  idem_key text;
+  existing_state text;
 begin
   select coalesce(nullif(metadata #>> '{canonical_revenue_bridge,verified_external_revenue_usd}','')::numeric,0)
     into v_revenue
@@ -25,6 +27,23 @@ begin
       'state','first_cash_reached',
       'verified_external_revenue_usd',v_revenue,
       'environment','mainnet','sandbox',false
+    );
+  end if;
+
+  idem_key := 'makefun-first-cash-'||floor(extract(epoch from now())/300)::bigint;
+  perform pg_advisory_xact_lock(hashtext(idem_key)::bigint);
+
+  select q.id,q.state into job_id,existing_state
+  from public.osa_vps_tasks q
+  where q.idempotency_key=idem_key
+  order by q.requested_at desc
+  limit 1;
+
+  if job_id is not null then
+    return jsonb_build_object(
+      'state',case when existing_state in ('queued','running') then 'already_in_flight' else 'already_ran_this_bucket' end,
+      'vps_task_id',job_id,
+      'vps_state',existing_state
     );
   end if;
 
@@ -88,7 +107,7 @@ node tools/makefun-auto-worker.mjs',
     '/opt/osa/gitops/OSA',
     480,'queued','shell','medium',
     now(),'osa_company.makefun_first_cash',1,0,
-    'makefun-first-cash-'||floor(extract(epoch from now())/300)::bigint,
+    idem_key,
     now()+interval '10 minutes',
     jsonb_build_object(
       'purpose','hunt and submit at most one truthful zero-fee make.fun entry toward first verified external cash',
