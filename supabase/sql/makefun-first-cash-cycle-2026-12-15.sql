@@ -77,7 +77,12 @@ begin
     exec_id,
     'set -Eeuo pipefail
 cd /opt/osa/gitops/OSA
+set -a
+. /etc/osa/brain.env
+set +a
 export OSA_AGENT_ALLOW_WRITE=1
+export OSA_MAKEFUN_PROVIDER=gemini
+export OSA_MAKEFUN_MODEL=gemini-3.5-flash-lite
 export OSA_MAKEFUN_AUTO_MAX_CANDIDATES=12
 node tools/makefun-auto-worker.mjs',
     '/opt/osa/gitops/OSA',
@@ -88,7 +93,7 @@ node tools/makefun-auto-worker.mjs',
     jsonb_build_object(
       'purpose','hunt and submit at most one truthful zero-fee make.fun entry toward first verified external cash',
       'environment','mainnet','sandbox',false,'test',false,
-      'financial_outflow',false,'entry_fee_usd_max',0,
+      'entry_fee_usd_max',0,'model_provider','gemini','model','gemini-3.5-flash-lite',
       'incoming_revenue_only',true,'external_effect_allowed',true,
       'goal','first_verified_external_cash','psychiatry_excluded',true
     )
