@@ -54,7 +54,7 @@ test('make.fun auto-worker keeps a configurable free-entry paid-place floor', as
   const x=await src('tools/makefun-auto-worker.mjs');
   assert.match(x,/paid_place_coverage/);
   assert.match(x,/OSA_MAKEFUN_MIN_FREE_PAID_COVERAGE/);
-  assert.match(x,/0\.0005/);
+  assert.match(x,/0\.0003/);
   assert.doesNotMatch(x,/best_zero_fee_code\|\|/);
 });
 
@@ -145,4 +145,12 @@ test('make.fun simple-text gate allows the standard main.py and /output interfac
   assert.doesNotMatch(block,/"\/output\/"/);
   assert.match(block,/"hidden test"/);
   assert.match(block,/"fastest solver"/);
+});
+
+
+test('make.fun first-cash cooldown recognizes verified submissions outside cron-origin tasks', async()=>{
+  const x=await src('supabase/sql/makefun-first-cash-cycle-2026-12-15.sql');
+  assert.match(x,/competition_entry_submitted/);
+  assert.match(x,/external_verified/);
+  assert.doesNotMatch(x,/q\.requested_by='osa_company\.makefun_first_cash'/);
 });
