@@ -152,5 +152,6 @@ test('make.fun first-cash cooldown recognizes verified submissions outside cron-
   const x=await src('supabase/sql/makefun-first-cash-cycle-2026-12-15.sql');
   assert.match(x,/competition_entry_submitted/);
   assert.match(x,/external_verified/);
-  assert.doesNotMatch(x,/q\.requested_by='osa_company\.makefun_first_cash'/);
+  const cooldown=x.slice(x.indexOf('select q.id into recent_effect'),x.indexOf('if recent_effect is not null'));
+  assert.doesNotMatch(cooldown,/requested_by/);
 });
