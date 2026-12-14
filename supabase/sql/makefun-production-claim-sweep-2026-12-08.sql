@@ -1,6 +1,9 @@
 -- Production make.fun claim sweep — 2026-12-08
 -- Run only after tools/makefun-claim-sweep.py is present on the VPS main checkout.
 -- This queues an incoming-prize claim sweep; it does not initiate any outgoing payment.
+-- Tax / US-person status is deliberately never inferred here. The production claim worker
+-- blocks safely and reports owner_action_required if a real prize becomes claimable before
+-- OSA_MAKEFUN_US_PERSON and OSA_MAKEFUN_TAX_STATUS_CONFIRMED are explicitly configured.
 -- Risk exception: none.
 
 create or replace function osa_company.makefun_claim_sweep_cycle()
@@ -28,7 +31,7 @@ begin
     return jsonb_build_object(
       'state',case when existing_state in ('queued','running') then 'already_in_flight' else 'already_ran_this_bucket' end,
       'vps_task_id',job_id,'vps_state',existing_state,
-      'environment','mainnet','sandbox',false,'us_person_declared',true
+      'environment','mainnet','sandbox',false,'tax_status_inferred',false
     );
   end if;
 
@@ -51,21 +54,20 @@ begin
     'set -Eeuo pipefail
 cd /opt/osa/gitops/OSA
 export OSA_AGENT_ALLOW_WRITE=1
-export OSA_MAKEFUN_US_PERSON=yes
 python3 tools/makefun-claim-sweep.py',
     '/opt/osa/gitops/OSA',420,'queued','shell','medium',
     now(),'osa_company.makefun_claim_sweep',1,0,idem_key,now()+interval '9 minutes',
     jsonb_build_object(
       'purpose','claim newly won make.fun production prizes and bridge verified settlement',
       'environment','mainnet','sandbox',false,'test',false,'financial_outflow',false,
-      'incoming_revenue_only',true,'us_person_declared',true,'owner_authorized_at',now()
+      'incoming_revenue_only',true,'tax_status_inferred',false,'owner_authorized_at',now()
     )
   )
   returning id into job_id;
 
   return jsonb_build_object(
     'state','enqueued','vps_task_id',job_id,
-    'environment','mainnet','sandbox',false,'us_person_declared',true,'serialized',true
+    'environment','mainnet','sandbox',false,'tax_status_inferred',false,'serialized',true
   );
 end
 $function$;

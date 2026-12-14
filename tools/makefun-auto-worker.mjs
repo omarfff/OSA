@@ -78,7 +78,11 @@ function candidates(scan){
     seen.add(c.slug);
     if(Number(c.entry_fee_usd||0)!==0) continue;
     if(c.accepting_submissions===false) continue;
-    if(String(c.category||'').toLowerCase()!=='growth') continue;
+    // The downstream worker is the source of truth for supported simple-text shapes.
+    // Exclude Code here because it needs a dedicated code worker, but do not incorrectly
+    // restrict revenue discovery to the Growth category: one-line/text bounties appear
+    // under several categories and are safely rejected later if unsupported.
+    if(String(c.category||'').toLowerCase()==='code') continue;
     if(c.prerequisites!=null && JSON.stringify(c.prerequisites)!=='{}' && JSON.stringify(c.prerequisites)!=='[]') continue;
     if(Number(c.paid_places||0)<=0 || Number(c.min_paid_usd||0)<=0) continue;
     // Before first cash, do not burn attempts on lottery-like fields.
