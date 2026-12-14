@@ -127,3 +127,12 @@ test('make.fun first-cash cron serializes same-bucket retries', async()=>{
   assert.match(x,/idempotency_key=idem_key/);
   assert.match(x,/already_ran_this_bucket/);
 });
+
+
+test('make.fun auto-worker scans full zero-fee non-code lane before build cap', async()=>{
+  const scout=await src('tools/makefun-scout.mjs');
+  const worker=await src('tools/makefun-auto-worker.mjs');
+  assert.match(scout,/zero_fee_non_code/);
+  assert.match(worker,/scan\?\.zero_fee_non_code/);
+  assert.match(worker,/buildAttempts>=MAX/);
+});
