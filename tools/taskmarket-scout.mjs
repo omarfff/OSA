@@ -143,6 +143,9 @@ async function main() {
       description: String(d?.description || '').slice(0, 12000),
       reward_usd: t.reward_usd,
       net_reward_usd: t.net_reward_usd,
+      // Keep exact, freshly fetched net units for the strict Claim admission gate.
+      // Do not substitute gross reward or stale list data when detail is missing.
+      netReward: detail?.netReward ?? null,
       payment_token: network.paymentToken,
       payment_method: network.paymentMethod,
       expiryTime: d?.expiryTime ?? t.expiryTime ?? null,
