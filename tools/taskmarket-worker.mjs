@@ -17,6 +17,7 @@ const DEFAULT_MAX_MARKETPLACE_FEE_USD = 0.001;
 const DEFAULT_DAILY_MARKETPLACE_FEE_USD = 0.01;
 const CANONICAL_TASKMARKET_WATCH_URL = 'https://pkctqxeydfuiupadaoov.supabase.co/functions/v1/osa-taskmarket-settlement-watch';
 const TARGET_TASK_ID = String(process.env.OSA_TASKMARKET_TARGET_TASK_ID || '').trim();
+const FIRST_CASH_CLAIM_ONLY = process.env.OSA_TASKMARKET_FIRST_CASH_CLAIM_ONLY === '1';
 const REVISION_CONTEXT = String(process.env.OSA_TASKMARKET_REVISION_CONTEXT || '').trim().slice(0, 6000);
 
 async function registerCanonicalReceivable(taskId, submissionId) {
@@ -86,11 +87,21 @@ const MANDATORY_COMMAND_EXECUTION = /\b(?:must|required to|need to|please)\s+(?:
 const MULTI_FILE_REQUIRED = /(?:\b(?:two|2|multiple)\s+(?:separate\s+)?files\b|\bdeliver\s+[^.]{0,80}\.(?:csv|json|md|txt)\s+(?:and|plus)\s+[^.]{0,80}\.(?:csv|json|md|txt)\b|\bfiles\s+themselves\b)/i;
 const OFFCHAIN_PREREQUISITE = /(?:\bwho can enter\b[\s\S]{0,240}\b(?:already|previous|prior|committed|accepted|holder|member)\b|\b(?:must|need to|required to)\s+(?:already|previously)\b|\bprevious(?:ly)?\s+(?:accepted|completed|participat|submission|payout)\b|\baccount(?:\s+and\s+agent\s+id)?\s+(?:must\s+be\s+)?at\s+least\b|\bfirst[- ]timer(?:s)?\s+only\b|\bexisting\s+(?:holder|member|customer)\b|\b(?:eligible|existing|your own)\s+github\s+account\b|\b(?:pull request|\bpr\b)[^\n.]{0,120}\b(?:merge|merged|accepted|credit)\b|\bformal\s+proof\s+credit\b|\bworkparty\b[^\n.]{0,120}\b(?:onboard|contribute|merge|pull request)\b)/i;
 
-export function staticEligibility(task, { allowPaidEntry = false } = {}) {
+export function staticEligibility(task, { allowPaidEntry = false, firstCashClaimOnly = FIRST_CASH_CLAIM_ONLY } = {}) {
   const description = clean(task?.description, 12000);
   const mode = String(task?.mode || '');
   const action = workerEntryAction(task);
   const reasons = [];
+  if (firstCashClaimOnly) {
+    if (mode !== 'claim') reasons.push('first_cash_requires_exclusive_claim');
+    const raw = String(task?.netReward ?? '');
+    const net = /^\d{1,12}$/.test(raw) ? Number(raw) : NaN;
+    if (!(net >= 100_000 && net <= 10_000_000)) reasons.push('first_cash_net_reward_unverified_or_out_of_range');
+    if (task?.zero_spend_entry !== true || action?.requiresPayment !== false ||
+        (action?.paymentAmount != null && Number(action.paymentAmount) !== 0)) {
+      reasons.push('first_cash_zero_spend_unverified');
+    }
+  }
   if (!['bounty','claim'].includes(mode)) reasons.push('unsupported_mode');
   const status = String(task?.status || '');
   const actionName = String(action?.action || '');
@@ -558,6 +569,7 @@ export async function runWorker({
       ...live.task,
       zero_spend_entry: candidate.zero_spend_entry === true,
     };
+    if (FIRST_CASH_CLAIM_ONLY) merged.netReward = live.task?.netReward;
     const liveGate = staticEligibility(merged,{allowPaidEntry});
     if (!liveGate.eligible) {
       considered[considered.length - 1].eligible = false;
@@ -701,6 +713,7 @@ export async function runWorker({
         ...preSubmit.task,
         zero_spend_entry: candidate.zero_spend_entry === true,
       };
+      if (FIRST_CASH_CLAIM_ONLY) refreshed.netReward = preSubmit.task?.netReward;
       const refreshedGate = staticEligibility(refreshed,{allowPaidEntry});
       if (!refreshedGate.eligible) {
         considered[considered.length - 1].reasons.push('pre_submit_gate_changed', ...refreshedGate.reasons);
