@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const MAX=Math.max(1,Math.min(Number(process.env.OSA_MAKEFUN_AUTO_MAX_CANDIDATES||12),20));
-const MIN_FREE_COVERAGE=Math.max(0,Math.min(Number(process.env.OSA_MAKEFUN_MIN_FREE_PAID_COVERAGE||0.0003),1));
+const MIN_FREE_COVERAGE=Math.max(0,Math.min(Number(process.env.OSA_MAKEFUN_MIN_FREE_PAID_COVERAGE||0.02),1));
 const ACCOUNT_HANDLE=String(process.env.OSA_MAKEFUN_HANDLE||'quiet-condor-44-7254').toLowerCase();
 const ALLOW_RESUBMIT=String(process.env.OSA_MAKEFUN_ALLOW_RESUBMIT||'')==='1';
 const STANDING=String(process.env.OSA_STANDING_OWNER_DIRECTIVE||
@@ -86,9 +86,9 @@ function candidates(scan){
     if(String(c.category||'').toLowerCase()==='code') continue;
     if(c.prerequisites!=null && JSON.stringify(c.prerequisites)!=='{}' && JSON.stringify(c.prerequisites)!=='[]') continue;
     if(Number(c.paid_places||0)<=0 || Number(c.min_paid_usd||0)<=0) continue;
-    // Free entries still cost build/model time, so keep a small floor instead of
-    // rejecting nearly every crowded mini. The production loop submits at most one
-    // verified entry per run and applies a post-submission cooldown.
+    // First-cash mode optimizes for probability of any paid place, not submission volume.
+    // A 2% default floor rejects lottery-like minis with thousands of competitors while
+    // still allowing genuinely broad paid-place contests. Operators can override it.
     if(Number(c.paid_place_coverage||0)<MIN_FREE_COVERAGE) continue;
     out.push(c);
   }
