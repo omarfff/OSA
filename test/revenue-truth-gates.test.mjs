@@ -54,7 +54,7 @@ test('make.fun auto-worker keeps a first-cash paid-place probability floor', asy
   const x=await src('tools/makefun-auto-worker.mjs');
   assert.match(x,/paid_place_coverage/);
   assert.match(x,/OSA_MAKEFUN_MIN_FREE_PAID_COVERAGE/);
-  assert.match(x,/0\.0003/);
+  assert.match(x,/0\.02/);
   assert.doesNotMatch(x,/best_zero_fee_code\|\|/);
 });
 
