@@ -35,7 +35,7 @@ const out={
 const lifecycle=await run('tools/taskmarket-lifecycle-worker.mjs',{OSA_AGENT_ALLOW_WRITE:'1'},remaining(75000));
 out.lifecycle=lifecycle.result||{ok:false,error:String(lifecycle.stderr).slice(-1000)};
 out.transient_errors=[];
-if(!lifecycle.ok || lifecycle.result?.ok===false){
+if(!lifecycle.ok || lifecycle.result?.ok!==true){
   if(lifecycle.result?.transient_external===true){
     out.transient_errors.push({stage:'lifecycle',detail:'TaskMarket inbox temporarily unavailable'});
   }else{
@@ -45,6 +45,13 @@ if(!lifecycle.ok || lifecycle.result?.ok===false){
 if(Array.isArray(lifecycle.result?.settled) && lifecycle.result.settled.length){
   out.external_effect=true;
   out.business_outcome='settlement_executed';
+  process.stdout.write(JSON.stringify(out,null,2)+'\n');
+  process.exit(out.ok?0:1);
+}
+
+if(!lifecycle.ok || lifecycle.result?.ok!==true){
+  const transient=lifecycle.result?.transient_external===true;
+  out.business_outcome=transient ? 'market_temporarily_unavailable_retry_next_cycle' : 'lifecycle_check_failed';
   process.stdout.write(JSON.stringify(out,null,2)+'\n');
   process.exit(out.ok?0:1);
 }
@@ -93,6 +100,7 @@ const networks=[
   {name:'base',chain:'8453'},
   {name:'tempo',chain:'4217'},
 ];
+let completedScans=0;
 for(const n of networks){
   if(DEADLINE-Date.now()<30000){
     out.attempts.push({network:n.name,ok:true,result:null,error:null,skipped:'cycle_time_budget_exhausted'});
@@ -115,17 +123,17 @@ for(const n of networks){
   },remaining(300000));
   const row={network:n.name,ok:attempt.ok,result:attempt.result||null,error:attempt.ok?null:String(attempt.stderr).slice(-1200)};
   out.attempts.push(row);
-  if(!attempt.ok || attempt.result?.ok===false){
+  if(!attempt.ok || attempt.result?.ok!==true){
     if(attempt.result?.reason==='scout_external_transient'){
       out.transient_errors.push({stage:'claim_scan',network:n.name,detail:attempt.result?.error||'temporary TaskMarket discovery failure'});
     }else{
       out.ok=false;
     }
   }
-  if(attempt.result?.external_effect_uncertain===true){
+  if(attempt.result?.external_effect_uncertain===true || !attempt.result){
     out.ok=false;
     out.business_outcome='claim_outcome_uncertain_reconcile_before_new_work';
-    out.active_task={network:n.name,task_id:attempt.result.task_id||null};
+    out.active_task={network:n.name,task_id:attempt.result?.task_id||null};
     process.stdout.write(JSON.stringify(out,null,2)+'\n');
     process.exit(1);
   }
@@ -143,10 +151,12 @@ for(const n of networks){
     };
     break;
   }
+  if(attempt.ok && attempt.result?.ok===true && attempt.result?.business_outcome==='no_safe_executable_candidate') completedScans++;
+  else if(attempt.result?.reason!=='scout_external_transient') out.ok=false;
 }
 // An open contest is not a substitute for a funded exclusive Claim.
 if(!out.external_effect){
-  out.business_outcome=out.transient_errors.length ? 'market_temporarily_unavailable_retry_next_cycle' : 'no_safe_zero_cost_task_available';
+  out.business_outcome=!out.ok ? 'claim_scan_failed' : out.transient_errors.length ? 'market_temporarily_unavailable_retry_next_cycle' : completedScans===networks.length ? 'no_safe_zero_cost_task_available' : 'claim_scan_incomplete';
 }
 process.stdout.write(JSON.stringify(out,null,2)+'\n');
 if(!out.ok) process.exitCode=1;
