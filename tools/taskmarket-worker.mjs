@@ -648,7 +648,7 @@ export async function runWorker({
         const released = await releaseClaim(candidate.id);
         considered[considered.length - 1].claim_released = released.ok;
         if (!released.ok) {
-          return { ok:false, reason:'claim_build_failed_and_release_failed', task_id:candidate.id, detail:released.stderr };
+          return { ok:false, reason:'claim_build_failed_and_release_failed', task_id:candidate.id, external_effect_uncertain: true, detail:released.stderr };
         }
       }
       continue;
@@ -682,7 +682,7 @@ export async function runWorker({
         if (claimAcquired) {
           const released = await releaseClaim(candidate.id);
           considered[considered.length - 1].claim_released = released.ok;
-          if (!released.ok) return {ok:false,reason:'claim_dry_run_failed_and_release_failed',task_id:candidate.id};
+          if (!released.ok) return {ok:false,reason:'claim_dry_run_failed_and_release_failed',task_id:candidate.id, external_effect_uncertain: true};
         }
         continue;
       }
@@ -713,7 +713,11 @@ export async function runWorker({
       const preSubmit = await liveTask(candidate.id);
       if (!preSubmit.ok) {
         considered[considered.length - 1].reasons.push('pre_submit_refresh_failed');
-        if (claimAcquired) await releaseClaim(candidate.id);
+        if (claimAcquired) {
+          const released=await releaseClaim(candidate.id);
+          considered[considered.length - 1].claim_released=released.ok;
+          if (!released.ok) return {ok:false,reason:'pre_submit_refresh_failed_and_release_failed',task_id:candidate.id,external_effect_uncertain:true};
+        }
         continue;
       }
       const refreshed = {
@@ -725,7 +729,11 @@ export async function runWorker({
       const refreshedGate = staticEligibility(refreshed,{allowPaidEntry});
       if (!refreshedGate.eligible) {
         considered[considered.length - 1].reasons.push('pre_submit_gate_changed', ...refreshedGate.reasons);
-        if (claimAcquired) await releaseClaim(candidate.id);
+        if (claimAcquired) {
+          const released=await releaseClaim(candidate.id);
+          considered[considered.length - 1].claim_released=released.ok;
+          if (!released.ok) return {ok:false,reason:'pre_submit_gate_changed_and_release_failed',task_id:candidate.id,external_effect_uncertain:true};
+        }
         continue;
       }
 
@@ -738,13 +746,13 @@ export async function runWorker({
         if (claimAcquired) {
           const released=await releaseClaim(candidate.id);
           considered[considered.length - 1].claim_released=released.ok;
-          if(!released.ok) return {ok:false,reason:'claim_submit_failed_and_release_failed',task_id:candidate.id};
+          if(!released.ok) return {ok:false,reason:'claim_submit_failed_and_release_failed',task_id:candidate.id, external_effect_uncertain: true};
         }
         continue;
       }
       const submitParsed = parseJsonLoose(submitted.stdout);
       if (!paidEntry && paymentRisk(submitParsed || submitted.stdout)) {
-        return { ok: false, reason: 'unexpected_payment_signal_after_zero_spend_submit', task_id: candidate.id };
+        return { ok: false, reason: 'unexpected_payment_signal_after_zero_spend_submit', task_id: candidate.id, external_effect_uncertain: true };
       }
       const observedId = reportedSubmissionId(submitParsed);
       const verified = await verifySubmission(candidate.id, wallet, observedId);
