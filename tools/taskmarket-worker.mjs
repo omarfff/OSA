@@ -143,33 +143,40 @@ export function artifactQuality(text) {
   return { ok: reasons.length === 0, reasons, text: value };
 }
 
-export function findSubmissionId(value, wallet = '') {
-  const wantedWallet = String(wallet || '').toLowerCase();
-  let fallback = null;
-  function walk(node) {
-    if (node == null) return null;
-    if (Array.isArray(node)) {
-      for (const item of node) {
-        const found = walk(item);
-        if (found) return found;
+function submissionIdOf(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+  const id = row.submissionId ?? row.submission_id ?? row.id;
+  return typeof id === 'string' && /^(?:sub[_-]|0x)?[a-z0-9_-]{8,}$/i.test(id) ? id : null;
+}
+
+export function reportedSubmissionId(result) {
+  const ids = [result, result?.data, result?.submission, result?.data?.submission]
+    .map(row => {
+      if (row === result || row === result?.data) {
+        return submissionIdOf({ submissionId: row?.submissionId, submission_id: row?.submission_id });
       }
-      return null;
-    }
-    if (typeof node !== 'object') return null;
-    const worker = String(node.worker || node.workerAddress || node.worker_address || node.address || '').toLowerCase();
-    const explicitId = node.submissionId || node.submission_id || null;
-    const id = explicitId || (worker ? node.id : null);
-    if (id && /^(?:sub[_-]|0x)?[a-z0-9_-]{8,}$/i.test(String(id))) {
-      if (wantedWallet && worker === wantedWallet) return String(id);
-      if (explicitId && !fallback) fallback = String(id);
-    }
-    for (const child of Object.values(node)) {
-      const found = walk(child);
-      if (found) return found;
-    }
-    return null;
-  }
-  return walk(value) || fallback;
+      return submissionIdOf(row);
+    })
+    .filter(Boolean);
+  return new Set(ids).size === 1 ? ids[0] : null;
+}
+
+export function findSubmissionId(result, wallet, expectedId, taskId) {
+  const owner = String(wallet ?? '').trim().toLowerCase();
+  if (!owner || !expectedId || !taskId || result?.ok === false || result?.data?.ok === false) return null;
+  const rows = Array.isArray(result) ? result
+    : Array.isArray(result?.submissions) ? result.submissions
+    : Array.isArray(result?.data) ? result.data
+    : Array.isArray(result?.data?.submissions) ? result.data.submissions
+    : [];
+  const matches = rows.filter(row => submissionIdOf(row) === expectedId);
+  if (matches.length !== 1) return null;
+  const row = matches[0];
+  const worker = String(row.workerAddress ?? row.worker_address ?? row.worker ?? '').trim().toLowerCase();
+  const reportedTask = row.taskId ?? row.task_id;
+  if (worker !== owner || row.rejectedAt != null || row.rejected_at != null) return null;
+  if (reportedTask != null && String(reportedTask).toLowerCase() !== String(taskId).toLowerCase()) return null;
+  return expectedId;
 }
 
 export function paymentRisk(value) {
@@ -305,6 +312,7 @@ async function ownSubmittedTaskIds() {
 }
 
 async function currentSubmissions(taskId, wallet) {
+  if (!expectedId) return { ok: false, reason: 'submission_id_missing_after_write' };
   const out = await runTaskmarket(['task', 'submissions', taskId]);
   if (!out.ok) return { ok: false, reason: 'submissions_lookup_failed', stderr: out.stderr };
   const parsed = parseJsonLoose(out.stdout);
@@ -513,7 +521,7 @@ async function verifySubmission(taskId, wallet, expectedId = null) {
   const out = await runTaskmarket(['task', 'submissions', taskId]);
   if (!out.ok) return { ok: false, reason: 'submission_verification_failed', stderr: out.stderr };
   const parsed = parseJsonLoose(out.stdout);
-  const id = findSubmissionId(parsed, wallet) || (expectedId && JSON.stringify(parsed || out.stdout).includes(expectedId) ? expectedId : null);
+  const id = findSubmissionId(parsed, wallet, expectedId, taskId);
   if (!id) return { ok: false, reason: 'submission_not_observed', raw: clean(out.stdout, 4000) };
   return { ok: true, submission_id: id };
 }
@@ -738,7 +746,7 @@ export async function runWorker({
       if (!paidEntry && paymentRisk(submitParsed || submitted.stdout)) {
         return { ok: false, reason: 'unexpected_payment_signal_after_zero_spend_submit', task_id: candidate.id };
       }
-      const observedId = findSubmissionId(submitParsed, wallet);
+      const observedId = reportedSubmissionId(submitParsed);
       const verified = await verifySubmission(candidate.id, wallet, observedId);
       if (!verified.ok) {
         return { ok: false, reason: verified.reason, task_id: candidate.id, external_effect_uncertain: true };

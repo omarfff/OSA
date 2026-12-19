@@ -79,7 +79,7 @@ test('loose JSON and payment risk helpers are conservative', () => {
   assert.equal(paymentRisk({ submissionFee: '0.001' }), true);
 });
 
-test('submission verification prefers the authenticated wallet', () => {
+test('submission verification requires both the exact ID and authenticated wallet', () => {
   const wallet = '0x1111111111111111111111111111111111111111';
   const rows = {
     submissions: [
@@ -87,7 +87,9 @@ test('submission verification prefers the authenticated wallet', () => {
       { submissionId: 'sub_ours_12345678', workerAddress: wallet },
     ],
   };
-  assert.equal(findSubmissionId(rows, wallet), 'sub_ours_12345678');
+  const taskId = '0x' + 'a'.repeat(64);
+  assert.equal(findSubmissionId(rows, wallet, 'sub_ours_12345678', taskId), 'sub_ours_12345678');
+  assert.equal(findSubmissionId(rows, wallet, 'sub_other_12345678', taskId), null);
 });
 
 test('static eligibility rejects binary design deliverables even when paid entry is authorized', () => {
