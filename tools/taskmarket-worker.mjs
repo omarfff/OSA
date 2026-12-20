@@ -407,19 +407,30 @@ function extractModelJson(text) {
   return parseJsonLoose(raw);
 }
 
+const literalContractStart = /^deliverable[ \t]*:[ \t]*(?:a[ \t]+)?text[ \t]+file[ \t]+(?:saying|containing)\b/i;
+
 function literalTextDeliverable(description) {
-  const m=String(description||'').match(/\bdeliverable\s*:\s*(?:a\s+)?text\s+file\s+(?:saying|containing)\s+["“']?([^\n."”']{1,200})["”']?(?:\.|$)/i);
-  if(!m) return null;
-  const value=clean(m[1],200);
-  if(!value || /https?:\/\/|\b(?:run|execute|password|credential|private key|seed phrase)\b/i.test(value)) return null;
+  // Delimiters are syntax, not payload. Never normalize the interior.
+  const source = String(description ?? '').trim();
+  const start = literalContractStart.exec(source);
+  if (!start) return null;
+  const rest = source.slice(start[0].length);
+  const match = /^[ \t]+(?:"([^"\r\n]*)"|'([^'\r\n]*)'|“([^”\r\n]*)”|‘([^’\r\n]*)’)[ \t]*\.?[ \t]*$/.exec(rest);
+  if (!match || match[0].length !== rest.length) return null;
+  const value = match.slice(1).find(x => x !== undefined);
+  if (!value?.trim() || value.length > 200 || /[\u0000-\u001f\u007f\u2028\u2029]/.test(value)
+    || /https?:\/\/|\b(?:run|execute|password|credential|private key|seed phrase)\b/i.test(value)) return null;
   return value;
 }
 
-async function buildArtifact(task) {
-  const description = clean(task.description, 6000);
+export async function buildArtifact(task) {
+  const rawDescription = String(task.description ?? '');
+  const description = clean(rawDescription, 6000);
   const gate=staticEligibility(task);
-  const literal=literalTextDeliverable(description);
-  if(literal){
+  // Revision feedback and other obligations must not take the exact-text fast path.
+  if (!REVISION_CONTEXT && !gate.research_required && literalContractStart.test(rawDescription.trim())) {
+    const literal = literalTextDeliverable(rawDescription);
+    if (literal === null) return {ok:false,reason:'unsupported_exact_text_contract'};
     return {ok:true,artifact:literal,rationale:'Exact literal text deliverable requested by the task.',model:null,provider:'deterministic'};
   }
   let research={ok:true,sources:[]};
