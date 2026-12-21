@@ -312,7 +312,6 @@ async function ownSubmittedTaskIds() {
 }
 
 async function currentSubmissions(taskId, wallet) {
-  if (!expectedId) return { ok: false, reason: 'submission_id_missing_after_write' };
   const out = await runTaskmarket(['task', 'submissions', taskId]);
   if (!out.ok) return { ok: false, reason: 'submissions_lookup_failed', stderr: out.stderr };
   const parsed = parseJsonLoose(out.stdout);
@@ -529,6 +528,7 @@ async function scout() {
 }
 
 async function verifySubmission(taskId, wallet, expectedId = null) {
+  if (!expectedId) return { ok: false, reason: 'submission_id_missing_after_write' };
   const out = await runTaskmarket(['task', 'submissions', taskId]);
   if (!out.ok) return { ok: false, reason: 'submission_verification_failed', stderr: out.stderr };
   const parsed = parseJsonLoose(out.stdout);
