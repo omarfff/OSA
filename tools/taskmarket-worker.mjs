@@ -122,7 +122,12 @@ export function staticEligibility(task, { allowPaidEntry = false, firstCashClaim
   if (task?.stakeRequired === true || numberOrZero(task?.stakeBps) > 0) reasons.push('stake_required');
   if (Array.isArray(task?.identity) && task.identity.length) reasons.push('identity_gate');
   if (Array.isArray(task?.verifiedBy) && task.verifiedBy.length) reasons.push('verification_gate');
-  if (description.length < 40) reasons.push('description_too_short');
+  // A complete, parseable exact-text contract can be shorter than 40 characters.
+  // The exception uses the same byte-preserving parser as the offline builder.
+  // Revisions still require the normal minimum; all other admission gates remain.
+  if (description.length < 40 && (REVISION_CONTEXT || literalTextDeliverable(task?.description) === null)) {
+    reasons.push('description_too_short');
+  }
   // The builder must see the full brief, not just its first 6,000 characters.
   if (fullDescription.length > MAX_BUILDER_TASK_CHARS) reasons.push('task_description_exceeds_builder_limit');
   const researchRequired = PUBLIC_RESEARCH.test(description);
