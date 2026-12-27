@@ -107,3 +107,29 @@ test('already-held Claim remains on the existing submission path without new-cla
   assert.equal(result.admission_only,true);
   assert.deepEqual(commands,[['address'],['task','my-submissions'],['task','get',id],['task','submissions',id]]);
 });
+
+test('short exact-text Claim reaches admission-only dry run without writes', () => {
+  const exact={...candidate,description:'Deliverable: text file saying "OK".'};
+  assert.ok(exact.description.length<40);
+  const {result,commands}=workerFixture('none',{scout:exact,live:exact});
+  assert.equal(result.admission_only,true);
+  assert.equal(result.artifact_built,false);
+  assert.equal(result.external_effect,false);
+  assert.deepEqual(commands,[['address'],['task','my-submissions'],['task','get',id],['task','submissions',id]]);
+});
+
+test('short exact-text exception does not bypass live release or identity verification', () => {
+  const exact={...candidate,description:'Deliverable: text file saying "OK".'};
+  for (const [live,reason] of [
+    [{...exact,termsAmounts:{releaseCostNow:'1'}},'first_cash_release_cost_unverified_or_nonzero'],
+    [{...exact,verifiedBy:['tap:identity:verified']},'verification_gate'],
+    [{...exact,stakeRequired:true},'stake_required'],
+    [{...exact,pendingActions:[{role:'worker',action:'claim',requiresPayment:true,paymentAmount:'1'}]},'worker_action_requires_payment'],
+    [{...exact,description:'Deliverable: text file saying OK.'},'description_too_short'],
+  ]) {
+    const {result,commands}=workerFixture('none',{scout:exact,live,dryRun:false});
+    assert.equal(result.external_effect,false);
+    assert.ok(result.considered[0].reasons.includes(reason));
+    assert.deepEqual(commands,[['address'],['task','my-submissions'],['task','get',id]]);
+  }
+});
