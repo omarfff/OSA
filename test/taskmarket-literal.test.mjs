@@ -42,3 +42,9 @@ for(const [name,quoted] of [
   assert.deepEqual(await buildArtifact({description:prefix+quoted}),{ok:false,reason:'unsupported_exact_text_contract'});
  });
 }
+
+test('model brief exceeding full input budget fails before any model invocation',async()=>{
+ const description='Write a concise summary. '+ 'Context. '.repeat(720)+'End the answer with CUP-27.';
+ assert.ok(description.length>6000);
+ assert.deepEqual(await buildArtifact({description}),{ok:false,reason:'task_description_exceeds_builder_limit'});
+});
