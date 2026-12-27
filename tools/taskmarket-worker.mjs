@@ -12,6 +12,7 @@ const NETWORK = String(process.env.OSA_TASKMARKET_NETWORK || 'base').trim().toLo
 const MAX_CANDIDATES = 16;
 const CLI_TIMEOUT_MS = 45_000;
 const AI_TIMEOUT_MS = 90_000;
+const MAX_BUILDER_TASK_CHARS = 6000;
 const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const DEFAULT_MAX_MARKETPLACE_FEE_USD = 0.001;
 const DEFAULT_DAILY_MARKETPLACE_FEE_USD = 0.01;
@@ -88,7 +89,8 @@ const MULTI_FILE_REQUIRED = /(?:\b(?:two|2|multiple)\s+(?:separate\s+)?files\b|\
 const OFFCHAIN_PREREQUISITE = /(?:\bwho can enter\b[\s\S]{0,240}\b(?:already|previous|prior|committed|accepted|holder|member)\b|\b(?:must|need to|required to)\s+(?:already|previously)\b|\bprevious(?:ly)?\s+(?:accepted|completed|participat|submission|payout)\b|\baccount(?:\s+and\s+agent\s+id)?\s+(?:must\s+be\s+)?at\s+least\b|\bfirst[- ]timer(?:s)?\s+only\b|\bexisting\s+(?:holder|member|customer)\b|\b(?:eligible|existing|your own)\s+github\s+account\b|\b(?:pull request|\bpr\b)[^\n.]{0,120}\b(?:merge|merged|accepted|credit)\b|\bformal\s+proof\s+credit\b|\bworkparty\b[^\n.]{0,120}\b(?:onboard|contribute|merge|pull request)\b)/i;
 
 export function staticEligibility(task, { allowPaidEntry = false, firstCashClaimOnly = FIRST_CASH_CLAIM_ONLY } = {}) {
-  const description = clean(task?.description, 12000);
+  const fullDescription = clean(task?.description, Infinity);
+  const description = fullDescription.slice(0, 12000);
   const mode = String(task?.mode || '');
   const action = workerEntryAction(task);
   const reasons = [];
@@ -121,6 +123,8 @@ export function staticEligibility(task, { allowPaidEntry = false, firstCashClaim
   if (Array.isArray(task?.identity) && task.identity.length) reasons.push('identity_gate');
   if (Array.isArray(task?.verifiedBy) && task.verifiedBy.length) reasons.push('verification_gate');
   if (description.length < 40) reasons.push('description_too_short');
+  // The builder must see the full brief, not just its first 6,000 characters.
+  if (fullDescription.length > MAX_BUILDER_TASK_CHARS) reasons.push('task_description_exceeds_builder_limit');
   const researchRequired = PUBLIC_RESEARCH.test(description);
   if (!SELF_CONTAINED_WORK.test(description)) reasons.push('unsupported_work_type');
   if (ACCOUNT_OR_EXTERNAL_WRITE.test(description)) reasons.push('account_or_external_write_required');
@@ -424,7 +428,8 @@ function literalTextDeliverable(description) {
 
 export async function buildArtifact(task) {
   const rawDescription = String(task.description ?? '');
-  const description = clean(rawDescription, 6000);
+  const description = clean(rawDescription, Infinity);
+  if (description.length > MAX_BUILDER_TASK_CHARS) return {ok:false,reason:'task_description_exceeds_builder_limit'};
   const gate=staticEligibility(task);
   // Revision feedback and other obligations must not take the exact-text fast path.
   if (!REVISION_CONTEXT && !gate.research_required && literalContractStart.test(rawDescription.trim())) {
@@ -596,6 +601,26 @@ export async function runWorker({
       continue;
     }
 
+    // A new first-cash Claim is exclusive. If build or validation fails, we
+    // must be able to surrender it without payment. Only the authoritative
+    // task get's terms count here, not older scout values from the merge.
+    // This does not block delivery on a Claim we already own.
+    if (FIRST_CASH_CLAIM_ONLY && merged.mode === 'claim' && merged.status === 'open') {
+      const releaseCostNow = live.task?.termsAmounts?.releaseCostNow;
+      const releaseReasons = [];
+      if (live.task?.terms?.releaseAllowed !== true) {
+        releaseReasons.push('first_cash_release_not_allowed');
+      }
+      if (releaseCostNow !== 0 && releaseCostNow !== '0') {
+        releaseReasons.push('first_cash_release_cost_unverified_or_nonzero');
+      }
+      if (releaseReasons.length) {
+        considered[considered.length - 1].eligible = false;
+        considered[considered.length - 1].reasons.push(...releaseReasons);
+        continue;
+      }
+    }
+
     const prior = await currentSubmissions(candidate.id, wallet);
     if (!prior.ok) {
       considered[considered.length - 1].reasons.push(prior.reason);
@@ -615,6 +640,8 @@ export async function runWorker({
         platform: 'TaskMarket',
         network: NETWORK,
         mode: 'claim',
+        admission_only: true,
+        artifact_built: false,
         task_id: candidate.id,
         reference_code: candidate.referenceCode || merged.referenceCode || null,
         reward_usd: candidate.net_reward_usd,
