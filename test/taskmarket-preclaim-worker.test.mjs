@@ -12,10 +12,12 @@ const candidate = {
   id, referenceCode: 'TSK-LOCAL-FIXTURE', mode: 'claim', status: 'open',
   description: 'Write a concise summary of the sample paragraph supplied in this fixture.',
   netReward: '1000000', net_reward_usd: 1, zero_spend_entry: true,
+  terms: { releaseAllowed: true },
+  termsAmounts: { releaseCostNow: '0' },
   pendingActions: [{ role: 'worker', action: 'claim', requiresPayment: false, paymentAmount: '0' }],
 };
 
-function dryRun(prior) {
+function workerFixture(prior, { scout = candidate, live = scout, dryRun = true } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'taskmarket-preclaim-'));
   try {
     const root = join(cwd, 'tools');
@@ -34,7 +36,7 @@ if (networkFlag !== '--network' || network !== 'base') process.exit(97);
 const key = args.join(' ');
 if (key === 'address') console.log(process.env.WALLET);
 else if (key === 'task my-submissions') console.log('[]');
-else if (key === 'task get ' + task.id) console.log(JSON.stringify({task}));
+else if (key === 'task get ' + task.id) console.log(JSON.stringify({task:JSON.parse(process.env.LIVE_FIXTURE)}));
 else if (key === 'task submissions ' + task.id) {
   if (process.env.PRIOR === 'error') process.exit(1);
   console.log(JSON.stringify(process.env.PRIOR === 'duplicate' ? [{wallet:process.env.WALLET}] : []));
@@ -42,22 +44,23 @@ else if (key === 'task submissions ' + task.id) {
 `, { mode: 0o700 });
     const run = spawnSync(process.execPath, [worker], {
       cwd, encoding: 'utf8', timeout: 10000,
-      env: { PATH: cwd, TRACE: trace, FIXTURE: JSON.stringify(candidate), WALLET: wallet, PRIOR: prior,
-        OSA_TASKMARKET_WORKER_DRY_RUN: '1', OSA_TASKMARKET_FIRST_CASH_CLAIM_ONLY: '1' },
+      env: { PATH: cwd, TRACE: trace, FIXTURE: JSON.stringify(scout), LIVE_FIXTURE: JSON.stringify(live), WALLET: wallet, PRIOR: prior,
+        OSA_TASKMARKET_WORKER_DRY_RUN: dryRun ? '1' : '0', OSA_TASKMARKET_FIRST_CASH_CLAIM_ONLY: '1' },
     });
     assert.ifError(run.error);
     assert.equal(run.status, 0, run.stderr);
-    assert.deepEqual(readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line)), [
-      ['address'], ['task', 'my-submissions'], ['task', 'get', id], ['task', 'submissions', id],
-    ]);
-    return JSON.parse(run.stdout);
+    const commands = readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    return {result:JSON.parse(run.stdout),commands};
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
 }
 
 test('eligible $1 Claim reaches the no-write dry-run result', () => {
-  const result = dryRun('none');
+  const {result,commands} = workerFixture('none');
+  assert.deepEqual(commands,[['address'],['task','my-submissions'],['task','get',id],['task','submissions',id]]);
+  assert.equal(result.admission_only,true);
+  assert.equal(result.artifact_built,false);
   assert.equal(result.dry_run_only, true);
   assert.equal(result.external_effect, false);
   assert.equal(result.task_id, id);
@@ -66,9 +69,41 @@ test('eligible $1 Claim reaches the no-write dry-run result', () => {
 
 test('pre-claim duplicate and failed submissions lookup still block writes', () => {
   for (const [prior, reason] of [['duplicate', 'wallet_already_submitted'], ['error', 'submissions_lookup_failed']]) {
-    const result = dryRun(prior);
+    const {result,commands} = workerFixture(prior);
+    assert.deepEqual(commands,[['address'],['task','my-submissions'],['task','get',id],['task','submissions',id]]);
     assert.equal(result.external_effect, false);
     assert.equal(result.business_outcome, 'no_safe_executable_candidate');
     assert.ok(result.considered[0].reasons.includes(reason));
   }
+});
+
+const withoutTerms = {...candidate};
+delete withoutTerms.terms;
+const withoutAmounts = {...candidate};
+delete withoutAmounts.termsAmounts;
+const longDescription = 'Write a concise summary. ' + 'Background context. '.repeat(325) + 'The output must end with CUP-27.';
+
+for (const [name,live,reason] of [
+  ['release explicitly disallowed', {...candidate,terms:{releaseAllowed:false}}, 'first_cash_release_not_allowed'],
+  ['release terms omitted by fresh read',withoutTerms,'first_cash_release_not_allowed'],
+  ['release terms have nonboolean truthy value', {...candidate,terms:{releaseAllowed:'true'}},'first_cash_release_not_allowed'],
+  ['fresh release cost is positive', {...candidate,termsAmounts:{releaseCostNow:'1'}},'first_cash_release_cost_unverified_or_nonzero'],
+  ['fresh release amounts absent',withoutAmounts,'first_cash_release_cost_unverified_or_nonzero'],
+  ['fresh release cost is null', {...candidate,termsAmounts:{releaseCostNow:null}},'first_cash_release_cost_unverified_or_nonzero'],
+  ['fresh description exceeds model budget', {...candidate,description:longDescription},'task_description_exceeds_builder_limit'],
+]) test('first-cash Claim: ' + name + ' blocks real-mode writes', () => {
+  const {result,commands}=workerFixture('none',{live,dryRun:false});
+  assert.equal(result.external_effect,false);
+  assert.equal(result.business_outcome,'no_safe_executable_candidate');
+  assert.ok(result.considered[0].reasons.includes(reason));
+  assert.deepEqual(commands,[['address'],['task','my-submissions'],['task','get',id]]);
+});
+
+test('already-held Claim remains on the existing submission path without new-claim release admission', () => {
+  const held={...withoutTerms, status:'claimed', claimedBy:wallet,
+    pendingActions:[{role:'worker',action:'submit',requiresPayment:false,paymentAmount:'0'}]};
+  const {result,commands}=workerFixture('none',{scout:held,live:held});
+  assert.equal(result.external_effect,false);
+  assert.equal(result.admission_only,true);
+  assert.deepEqual(commands,[['address'],['task','my-submissions'],['task','get',id],['task','submissions',id]]);
 });
