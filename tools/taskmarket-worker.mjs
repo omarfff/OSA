@@ -384,7 +384,7 @@ function researchText(body, contentType='') {
   return clean(text.replace(/\s+/g,' '),5000);
 }
 
-async function collectPublicResearch(description) {
+async function collectPublicResearchUnchecked(description) {
   const urls=publicUrls(description);
   if (!urls.length) return { ok:false, reason:'research_requires_explicit_public_urls', sources:[] };
   const sources=[];
@@ -406,6 +406,31 @@ async function collectPublicResearch(description) {
     } catch {}
   }
   return sources.length ? {ok:true,sources} : {ok:false,reason:'public_research_fetch_failed',sources:[]};
+}
+
+function requiredSourceContract(description) {
+  const match = /\b(all|both|each(?:\s+of\s+the)?)\s+(?:(?:the|of\s+the)\s+)?(?:provided|listed|specified)\s+(?:public\s+)?(?:urls?|links?|sources?)\b/i.exec(description);
+  if (!match) return null;
+  const raw = String(description).match(/https?:\/\/[^\s<>"')\]]+/g) || [];
+  const distinct = new Set();
+  for (const item of raw) {
+    const url = safePublicResearchUrl(item.replace(/[.,;:!?]+$/, ''));
+    if (!url) return {ok:false,reason:'required_research_source_invalid'};
+    distinct.add(url.href);
+  }
+  const min = /^both\b/i.test(match[1]) ? 2 : 1;
+  if (distinct.size < min || distinct.size > 6) return {ok:false,reason:'required_research_scope_unsupported'};
+  return {ok:true,urls:[...distinct]};
+}
+export async function collectPublicResearch(description) {
+  const required = requiredSourceContract(description);
+  if (required && !required.ok) return {...required,sources:[]};
+  const result = await collectPublicResearchUnchecked(description);
+  if (!required) return result;
+  if (!result.ok || result.sources.length !== required.urls.length || new Set(result.sources.map(s=>s.url)).size !== required.urls.length) {
+    return {ok:false,reason:'required_research_source_missing',sources:result.sources};
+  }
+  return result;
 }
 
 function extractModelJson(text) {
