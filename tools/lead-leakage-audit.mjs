@@ -98,8 +98,69 @@ export async function auditUrl(input) {
   const report = { version:'0.2.1', reportId:crypto.randomUUID(), auditedAt:new Date().toISOString(), requestedUrl:String(input), finalUrl:fetched.finalUrl, httpStatus:fetched.status, latencyMs:fetched.latencyMs, bytes:Buffer.byteLength(fetched.html), ...analysis };
   return { ...report, integrity: integrity(report) };
 }
+
+// The OSA checkout is an intentionally fixed, public GET-only contract.
+// A JSON API response can be healthy while the human interface is unusable.
+const OSA_BASE = 'https://pkctqxeydfuiupadaoov.supabase.co/functions/v1/';
+const OSA_CHECKOUT_TARGETS = [
+  { key: 'product_page', path: 'procurement-site', kind: 'html', marker: /Start the \$79 pilot/i },
+  { key: 'invoice_page', path: 'osa-pay', kind: 'html', marker: /<form\b[^>]*\bid=["']invoiceForm["']/i },
+  { key: 'wallet_page', path: 'osa-pilot-usdc', kind: 'html', marker: /Open compatible wallet/i },
+  { key: 'invoice_options_api', path: 'osa-pay/options', kind: 'json' }
+];
+
+function mediaType(headers) {
+  return String(headers?.['content-type'] || '').split(';')[0].trim().toLowerCase();
+}
+function inspectCheckoutTarget(target, res) {
+  const httpStatus = Number(res?.status || 0);
+  const contentType = mediaType(res?.headers);
+  const result = { key: target.key, url: OSA_BASE + target.path, httpStatus, contentType };
+  if (httpStatus !== 200) return { ...result, status: 'blocked', reason: 'unexpected_http_status' };
+  if (target.kind === 'html') {
+    if (contentType !== 'text/html') return { ...result, status: 'blocked', reason: 'not_renderable_html_content_type' };
+    if (/^\s*attachment(?:;|$)/i.test(String(res.headers?.['content-disposition'] || '')))
+      return { ...result, status: 'blocked', reason: 'response_is_download' };
+    if (!/<html\b/i.test(res.body) || !target.marker.test(res.body))
+      return { ...result, status: 'blocked', reason: 'required_checkout_markup_missing' };
+    return { ...result, status: 'markup_verified_browser_required', reason: 'visible_enabled_control_not_yet_verified' };
+  }
+  if (contentType !== 'application/json') return { ...result, status: 'blocked', reason: 'invalid_options_content_type' };
+  let options;
+  try { options = JSON.parse(res.body); } catch { return { ...result, status: 'blocked', reason: 'invalid_options_json' }; }
+  const product = options?.product;
+  if (options?.ok !== true || product?.sku !== 'OSA-MCP-RELIABILITY-30D' || product?.amount !== 79 || product?.currency !== 'USD')
+    return { ...result, status: 'blocked', reason: 'checkout_product_mismatch' };
+  const invoices = Array.isArray(options.customer_methods) ? options.customer_methods.filter(x => x?.rail === 'invoice_request') : [];
+  if (invoices.length !== 1 || invoices[0].status !== 'request_ready' || invoices[0].endpoint !== OSA_BASE + 'osa-pay')
+    return { ...result, status: 'blocked', reason: 'invoice_request_option_not_verified' };
+  return { ...result, status: 'invoice_api_options_verified', reason: 'not_an_invoice_or_payment' };
+}
+
+export async function auditOsaCheckout(read = requestOnce) {
+  const checks = await Promise.all(OSA_CHECKOUT_TARGETS.map(async target => {
+    try { return inspectCheckoutTarget(target, await read(parseTarget(OSA_BASE + target.path))); }
+    catch { return { key: target.key, url: OSA_BASE + target.path, status: 'unverified', reason: 'request_failed' }; }
+  }));
+  const blocked = checks.filter(x => x.status === 'blocked');
+  const unverified = checks.filter(x => x.status === 'unverified');
+  return {
+    auditedAt: new Date().toISOString(), mode: 'public_get_only',
+    status: blocked.length ? 'blocked' : unverified.length ? 'unverified' : 'browser_verification_required',
+    checks, browserVerified: false, invoiceSubmitted: false, paymentVerified: false,
+    limitations: 'Checks MIME, status, expected markup and invoice option only. Actual anonymous browser visibility/actionability, legitimate request identity and settlement are separate gates.'
+  };
+}
+
 async function main() {
-  const target = process.argv[2]; if (!target) { console.error('usage: node tools/lead-leakage-audit.mjs https://example.com'); process.exit(2); }
+  const target = process.argv[2]; if (!target) { console.error('usage: node tools/lead-leakage-audit.mjs https://example.com | --osa-checkout'); process.exit(2); }
+  if (target === '--osa-checkout') {
+    const result = await auditOsaCheckout();
+    console.log(JSON.stringify(result, null, 2));
+    // No browser action was verified: never give automation an exit-0 human-ready signal.
+    process.exitCode = result.status === 'blocked' ? 1 : result.status === 'browser_verification_required' ? 2 : 3;
+    return;
+  }
   try { console.log(JSON.stringify(await auditUrl(target), null, 2)); } catch (err) { console.error(JSON.stringify({ ok:false, error:err instanceof Error ? err.message : String(err) })); process.exit(1); }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
